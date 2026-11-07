@@ -1,0 +1,22 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "db/migrations" # sqlc читает goose-миграции и берёт только секции Up
+    queries: "db/queries" # здесь будут твои .sql с запросами
+    gen:
+      go:
+        package: "db" # имя Go-пакета
+        out: "internal/db" # куда класть сгенерированный код
+        sql_package: "pgx/v5" # генерировать под pgx, а не database/sql
+        emit_json_tags: true # json-теги на структурах пригодятся для API
+        overrides:
+          - db_type: "vector"
+            go_type:
+              import: "github.com/pgvector/pgvector-go"
+              type: "Vector"
+          - db_type: "vector"
+            nullable: true
+            go_type:
+              import: "github.com/pgvector/pgvector-go"
+              type: "Vector"
+              pointer: true # embedding может быть NULL, поэтому *pgvector.Vector
