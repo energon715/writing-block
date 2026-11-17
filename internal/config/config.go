@@ -26,12 +26,10 @@ type DBConfig struct {
 }
 
 func Load() (*Config, error) {
-	// Игнорируем ошибку, если файла .env нет на диске (например, в Docker/Production переменные заданы в самой ОС)
 	_ = godotenv.Load()
 
 	cfg := Config{}
 
-	// В env.Parse обязательно передаём указатель &cfg, чтобы библиотека могла записать значения
 	if err := env.Parse(&cfg); err != nil {
 		return nil, fmt.Errorf("parsing config error: %w", err)
 	}
