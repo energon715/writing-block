@@ -7,7 +7,39 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const createJob = `-- name: CreateJob :one
+INSERT INTO jobs (site_id, articles_count, requirements)
+VALUES ($1, $2, $3)
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at
+`
+
+type CreateJobParams struct {
+	SiteID        int64       `json:"site_id"`
+	ArticlesCount int32       `json:"articles_count"`
+	Requirements  pgtype.Text `json:"requirements"`
+}
+
+func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, error) {
+	row := q.db.QueryRow(ctx, createJob, arg.SiteID, arg.ArticlesCount, arg.Requirements)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
 
 const getJob = `-- name: GetJob :one
 SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at FROM JOBS
@@ -30,4 +62,24 @@ func (q *Queries) GetJob(ctx context.Context, id int64) (Job, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertSite = `-- name: UpsertSite :one
+INSERT INTO sites (host, url)
+VALUES ($1, $2)
+    ON CONFLICT (host) DO UPDATE
+    SET url = EXCLUDED.url
+RETURNING id
+`
+
+type UpsertSiteParams struct {
+	Host string `json:"host"`
+	Url  string `json:"url"`
+}
+
+func (q *Queries) UpsertSite(ctx context.Context, arg UpsertSiteParams) (int64, error) {
+	row := q.db.QueryRow(ctx, upsertSite, arg.Host, arg.Url)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
