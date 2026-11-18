@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"writing-block/internal/config"
+	"writing-block/internal/db"
 	"writing-block/internal/httpapi"
 
 	"github.com/go-chi/chi/v5"
@@ -46,6 +47,14 @@ func main() {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
+
+	queries := db.New(pool)
+	jobsHandler := httpapi.NewJobsHandler(pool, queries)
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Post("/jobs", jobsHandler.CreateJob)
+		r.Get("/jobs/{id}", jobsHandler.GetJob)
+	})
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		if err := pool.Ping(r.Context()); err != nil {
