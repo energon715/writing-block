@@ -496,18 +496,20 @@ export function PortalEntry({ visible, onEnterComplete }: PortalEntryProps) {
     const y = ((e.clientY - rect.top) / rect.height) * 520
     triggerRingRef.current?.(x, y)
 
-    fluidSpeedRef.current = 3.5
+    fluidSpeedRef.current = 1.9
 
-    setTimeout(() => setFlash(true), 130)
+    setTimeout(() => setFlash(true), 60)
     setTimeout(() => {
       setLeaving(true)
       onEnterComplete()
-    }, 280)
+    }, 150)
     setTimeout(() => {
       setFlash(false)
+    }, 420)
+    setTimeout(() => {
       setMounted(false)
       fluidSpeedRef.current = 1
-    }, 920)
+    }, 680)
   }
 
   if (!mounted) return null
@@ -517,8 +519,8 @@ export function PortalEntry({ visible, onEnterComplete }: PortalEntryProps) {
       <section
         aria-label="Экран входа Unblo"
         className={cn(
-          "fixed inset-0 z-50 flex items-center justify-center bg-[#1B1024] transition-all duration-[750ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
-          leaving && "pointer-events-none scale-[1.18] opacity-0 blur-[18px]"
+          "fixed inset-0 z-50 flex items-center justify-center bg-[#1B1024] will-change-[opacity,transform] transition-[opacity,transform] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+          leaving && "pointer-events-none scale-[1.04] opacity-0"
         )}
       >
         <canvas
@@ -543,8 +545,8 @@ export function PortalEntry({ visible, onEnterComplete }: PortalEntryProps) {
           title="Войти в Unblo"
           aria-label="Войти в Unblo"
           className={cn(
-            "relative z-10 flex cursor-pointer items-center justify-center border-none bg-transparent p-0 outline-none transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.03] active:scale-[0.98]",
-            entering && "scale-[1.35]"
+            "relative z-10 flex cursor-pointer items-center justify-center border-none bg-transparent p-0 outline-none transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.025] active:scale-[0.985]",
+            entering && "scale-[1.08]"
           )}
         >
           <canvas
@@ -554,16 +556,16 @@ export function PortalEntry({ visible, onEnterComplete }: PortalEntryProps) {
         </button>
       </section>
 
-      {/* Radial shockwave flash veil during warp transition into Admin */}
+      {/* Soft translucent glow veil during crossfade into Admin */}
       <div
         aria-hidden="true"
         className={cn(
-          "pointer-events-none fixed inset-0 z-[60] transition-opacity duration-[420ms] ease-out",
+          "pointer-events-none fixed inset-0 z-[60] transition-opacity duration-[380ms] ease-out",
           flash ? "opacity-100" : "opacity-0"
         )}
         style={{
           background:
-            "radial-gradient(circle at 50% 50%, rgba(248, 198, 48, 0.34) 0%, rgba(229, 79, 109, 0.30) 28%, rgba(69, 31, 85, 0.74) 60%, rgba(23, 14, 32, 0.96) 100%)",
+            "radial-gradient(circle at 50% 50%, rgba(248, 198, 48, 0.14) 0%, rgba(229, 79, 109, 0.12) 32%, rgba(23, 14, 32, 0.38) 100%)",
         }}
       />
     </>

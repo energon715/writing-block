@@ -66,10 +66,14 @@ func main() {
 		// Dashboard & System stats
 		r.Get("/stats", statsHandler.GetStats)
 
-		// Jobs lifecycle, history, logs, export & SSE stream
+		// Jobs lifecycle, archive, history, logs, export & SSE stream
 		r.Get("/jobs", jobsHandler.ListJobs)
 		r.Post("/jobs", jobsHandler.CreateJob)
+		r.Post("/jobs/archive-completed", jobsHandler.ArchiveCompletedJobs)
 		r.Get("/jobs/{id}", jobsHandler.GetJob)
+		r.Delete("/jobs/{id}", jobsHandler.DeleteJob)
+		r.Post("/jobs/{id}/archive", jobsHandler.ArchiveJob)
+		r.Post("/jobs/{id}/unarchive", jobsHandler.UnarchiveJob)
 		r.Post("/jobs/{id}/cancel", jobsHandler.CancelJob)
 		r.Post("/jobs/{id}/retry", jobsHandler.RetryJob)
 		r.Post("/jobs/{id}/approve", jobsHandler.ApproveJob)
@@ -80,7 +84,8 @@ func main() {
 		r.Get("/jobs/{id}/stream", jobsHandler.StreamProgress)
 		r.Get("/jobs/{id}/articles", articlesHandler.ListByJob)
 
-		// Articles, snapshots/versions, restore & manual regeneration
+		// Articles journal (paginated/searchable), detail, snapshots/versions & manual regeneration
+		r.Get("/articles", articlesHandler.ListJournal)
 		r.Get("/articles/{id}", articlesHandler.GetArticle)
 		r.Get("/articles/{id}/versions", articlesHandler.ListVersions)
 		r.Post("/articles/{id}/restore/{version}", articlesHandler.RestoreVersion)

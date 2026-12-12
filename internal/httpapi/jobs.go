@@ -180,6 +180,22 @@ func (h *JobsHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Re-check Idempotency-Key inside the serialized site transaction so concurrent
+	// retries with the same key cleanly return the created job instead of 409/500.
+	if idemKey != "" {
+		if existing, err := qtx.GetJobByIdempotencyKey(r.Context(), pgtype.Text{String: idemKey, Valid: true}); err == nil {
+			estCost := math.Round(float64(existing.ArticlesCount)*h.cfg.LLM.EstimatedCostPerArticle*10000) / 10000
+			RespondJSON(w, http.StatusAccepted, CreateJobResponse{
+				ID:               existing.ID,
+				Status:           existing.Status,
+				EstimatedCostUSD: estCost,
+				StartAfter:       existing.StartAfter.Time,
+				Deduplicated:     true,
+			})
+			return
+		}
+	}
+
 	// Prevent concurrent duplicate active jobs for the same site.
 	hasActive, err := qtx.HasActiveJobForSite(r.Context(), siteID)
 	if err == nil && hasActive {
@@ -201,8 +217,11 @@ func (h *JobsHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var reqText pgtype.Text
-	if req.Requirements != nil && strings.TrimSpace(*req.Requirements) != "" {
-		reqText = pgtype.Text{String: strings.TrimSpace(*req.Requirements), Valid: true}
+	if req.Requirements != nil {
+		cleanReq := strings.TrimSpace(strings.ReplaceAll(*req.Requirements, "\x00", ""))
+		if cleanReq != "" {
+			reqText = pgtype.Text{String: cleanReq, Valid: true}
+		}
 	}
 
 	var idemParam pgtype.Text
@@ -299,19 +318,45 @@ func (h *JobsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 	if st := strings.TrimSpace(r.URL.Query().Get("status")); st != "" {
 		statusFilter = pgtype.Text{String: st, Valid: true}
 	}
+	var searchFilter pgtype.Text
+	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
+		searchFilter = pgtype.Text{String: q, Valid: true}
+	}
+	archiveMode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("archived")))
+	switch archiveMode {
+	case "all", "archived", "active":
+	default:
+		archiveMode = "active"
+	}
 
 	rows, err := h.queries.ListJobs(r.Context(), db.ListJobsParams{
-		Status: statusFilter,
-		Limit:  limit,
-		Offset: offset,
+		Status:      statusFilter,
+		ArchiveMode: archiveMode,
+		Search:      searchFilter,
+		Limit:       limit,
+		Offset:      offset,
 	})
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, "list jobs error")
 		return
 	}
 
+	total, err := h.queries.CountJobs(r.Context(), db.CountJobsParams{
+		Status:      statusFilter,
+		ArchiveMode: archiveMode,
+		Search:      searchFilter,
+	})
+	if err != nil {
+		total = int32(len(rows))
+	}
+
 	items := make([]map[string]any, 0, len(rows))
 	for _, j := range rows {
+		var archivedAt *time.Time
+		if j.ArchivedAt.Valid {
+			t := j.ArchivedAt.Time
+			archivedAt = &t
+		}
 		items = append(items, map[string]any{
 			"id":                 j.ID,
 			"site_id":            j.SiteID,
@@ -324,6 +369,7 @@ func (h *JobsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 			"preset_id":          int8Ptr(j.PresetID),
 			"total_cost_usd":     math.Round(j.TotalCostUsd*1000000) / 1000000,
 			"last_error":         textPtr(j.LastError.String, j.LastError.Valid),
+			"archived_at":        archivedAt,
 			"created_at":         j.CreatedAt.Time,
 			"updated_at":         j.UpdatedAt.Time,
 		})
@@ -331,9 +377,79 @@ func (h *JobsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 
 	RespondJSON(w, http.StatusOK, map[string]any{
 		"jobs":   items,
+		"total":  total,
 		"limit":  limit,
 		"offset": offset,
 	})
+}
+
+func (h *JobsHandler) ArchiveCompletedJobs(w http.ResponseWriter, r *http.Request) {
+	ids, err := h.queries.ArchiveCompletedJobs(r.Context())
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "archive completed jobs error")
+		return
+	}
+	RespondJSON(w, http.StatusOK, map[string]any{
+		"archived_count": len(ids),
+		"archived_ids":   ids,
+	})
+}
+
+func (h *JobsHandler) ArchiveJob(w http.ResponseWriter, r *http.Request) {
+	jobID, ok := parseIDParam(w, r, "id", "job")
+	if !ok {
+		return
+	}
+	j, err := h.queries.ArchiveJob(r.Context(), jobID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			RespondError(w, http.StatusConflict, "only finished or cancelled jobs can be archived")
+			return
+		}
+		RespondError(w, http.StatusInternalServerError, "archive job error")
+		return
+	}
+	RespondJSON(w, http.StatusOK, map[string]any{
+		"id":          j.ID,
+		"archived_at": j.ArchivedAt.Time,
+	})
+}
+
+func (h *JobsHandler) UnarchiveJob(w http.ResponseWriter, r *http.Request) {
+	jobID, ok := parseIDParam(w, r, "id", "job")
+	if !ok {
+		return
+	}
+	j, err := h.queries.UnarchiveJob(r.Context(), jobID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, "job not found")
+			return
+		}
+		RespondError(w, http.StatusInternalServerError, "unarchive job error")
+		return
+	}
+	RespondJSON(w, http.StatusOK, map[string]any{
+		"id":          j.ID,
+		"archived_at": nil,
+	})
+}
+
+func (h *JobsHandler) DeleteJob(w http.ResponseWriter, r *http.Request) {
+	jobID, ok := parseIDParam(w, r, "id", "job")
+	if !ok {
+		return
+	}
+	rows, err := h.queries.DeleteFinishedJob(r.Context(), jobID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "delete job error")
+		return
+	}
+	if rows == 0 {
+		RespondError(w, http.StatusConflict, "job not found or still active; cancel it before deleting")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *JobsHandler) GetJob(w http.ResponseWriter, r *http.Request) {

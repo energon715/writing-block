@@ -26,6 +26,64 @@ SELECT * FROM articles
 WHERE job_id = $1
 ORDER BY id ASC;
 
+-- name: ListArticlesJournal :many
+SELECT
+    a.id,
+    a.job_id,
+    a.cluster_id,
+    a.status,
+    a.title,
+    a.meta_title,
+    a.meta_description,
+    a.qc_report,
+    a.attempts,
+    a.last_error,
+    a.archived_at,
+    a.created_at,
+    a.updated_at,
+    s.host AS site_host,
+    c.name AS cluster_name,
+    j.archived_at AS job_archived_at
+FROM articles a
+JOIN jobs j ON j.id = a.job_id
+JOIN sites s ON s.id = j.site_id
+JOIN clusters c ON c.id = a.cluster_id
+WHERE (sqlc.narg(status)::text IS NULL OR a.status = sqlc.narg(status)::text)
+  AND (
+      sqlc.arg(archive_mode)::text = 'all'
+      OR (sqlc.arg(archive_mode)::text = 'archived' AND (a.archived_at IS NOT NULL OR j.archived_at IS NOT NULL))
+      OR (sqlc.arg(archive_mode)::text = 'active' AND a.archived_at IS NULL AND j.archived_at IS NULL)
+  )
+  AND (
+      sqlc.narg(search)::text IS NULL
+      OR COALESCE(a.title, '') ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR COALESCE(a.meta_title, '') ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR s.host ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR c.name ILIKE '%' || sqlc.narg(search)::text || '%'
+  )
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT $1 OFFSET $2;
+
+-- name: CountArticlesJournal :one
+SELECT COUNT(*)::int AS total
+FROM articles a
+JOIN jobs j ON j.id = a.job_id
+JOIN sites s ON s.id = j.site_id
+JOIN clusters c ON c.id = a.cluster_id
+WHERE (sqlc.narg(status)::text IS NULL OR a.status = sqlc.narg(status)::text)
+  AND (
+      sqlc.arg(archive_mode)::text = 'all'
+      OR (sqlc.arg(archive_mode)::text = 'archived' AND (a.archived_at IS NOT NULL OR j.archived_at IS NOT NULL))
+      OR (sqlc.arg(archive_mode)::text = 'active' AND a.archived_at IS NULL AND j.archived_at IS NULL)
+  )
+  AND (
+      sqlc.narg(search)::text IS NULL
+      OR COALESCE(a.title, '') ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR COALESCE(a.meta_title, '') ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR s.host ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR c.name ILIKE '%' || sqlc.narg(search)::text || '%'
+  );
+
 -- name: UpdateArticleStatus :exec
 UPDATE articles
 SET status = $2,

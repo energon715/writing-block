@@ -29,8 +29,62 @@ SELECT j.*, s.host AS site_host, s.url AS site_url,
 FROM jobs j
 JOIN sites s ON s.id = j.site_id
 WHERE (sqlc.narg(status)::text IS NULL OR j.status = sqlc.narg(status)::text)
+  AND (
+      sqlc.arg(archive_mode)::text = 'all'
+      OR (sqlc.arg(archive_mode)::text = 'archived' AND j.archived_at IS NOT NULL)
+      OR (sqlc.arg(archive_mode)::text = 'active' AND j.archived_at IS NULL)
+  )
+  AND (
+      sqlc.narg(search)::text IS NULL
+      OR s.host ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR COALESCE(j.requirements, '') ILIKE '%' || sqlc.narg(search)::text || '%'
+  )
 ORDER BY j.created_at DESC
 LIMIT $1 OFFSET $2;
+
+-- name: CountJobs :one
+SELECT COUNT(*)::int AS total
+FROM jobs j
+JOIN sites s ON s.id = j.site_id
+WHERE (sqlc.narg(status)::text IS NULL OR j.status = sqlc.narg(status)::text)
+  AND (
+      sqlc.arg(archive_mode)::text = 'all'
+      OR (sqlc.arg(archive_mode)::text = 'archived' AND j.archived_at IS NOT NULL)
+      OR (sqlc.arg(archive_mode)::text = 'active' AND j.archived_at IS NULL)
+  )
+  AND (
+      sqlc.narg(search)::text IS NULL
+      OR s.host ILIKE '%' || sqlc.narg(search)::text || '%'
+      OR COALESCE(j.requirements, '') ILIKE '%' || sqlc.narg(search)::text || '%'
+  );
+
+-- name: ArchiveCompletedJobs :many
+UPDATE jobs
+SET archived_at = now(),
+    updated_at = now()
+WHERE archived_at IS NULL
+  AND status IN ('done', 'failed', 'cancelled')
+RETURNING id;
+
+-- name: ArchiveJob :one
+UPDATE jobs
+SET archived_at = now(),
+    updated_at = now()
+WHERE id = $1
+  AND status IN ('done', 'failed', 'cancelled')
+RETURNING *;
+
+-- name: UnarchiveJob :one
+UPDATE jobs
+SET archived_at = NULL,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: DeleteFinishedJob :execrows
+DELETE FROM jobs
+WHERE id = $1
+  AND status IN ('done', 'failed', 'cancelled');
 
 -- name: UpsertSite :one
 INSERT INTO sites (host, url)

@@ -18,7 +18,7 @@ SET status = 'generating',
     updated_at = now()
 WHERE id = $1
   AND status = 'awaiting_approval'
-RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at
 `
 
 func (q *Queries) ApproveJob(ctx context.Context, id int64) (Job, error) {
@@ -42,6 +42,71 @@ func (q *Queries) ApproveJob(ctx context.Context, id int64) (Job, error) {
 		&i.LlmConfig,
 		&i.IdempotencyKey,
 		&i.CancelledAt,
+		&i.ArchivedAt,
+	)
+	return i, err
+}
+
+const archiveCompletedJobs = `-- name: ArchiveCompletedJobs :many
+UPDATE jobs
+SET archived_at = now(),
+    updated_at = now()
+WHERE archived_at IS NULL
+  AND status IN ('done', 'failed', 'cancelled')
+RETURNING id
+`
+
+func (q *Queries) ArchiveCompletedJobs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, archiveCompletedJobs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const archiveJob = `-- name: ArchiveJob :one
+UPDATE jobs
+SET archived_at = now(),
+    updated_at = now()
+WHERE id = $1
+  AND status IN ('done', 'failed', 'cancelled')
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at
+`
+
+func (q *Queries) ArchiveJob(ctx context.Context, id int64) (Job, error) {
+	row := q.db.QueryRow(ctx, archiveJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -54,7 +119,7 @@ SET status = 'cancelled',
     updated_at = now()
 WHERE id = $1
   AND status NOT IN ('done', 'failed', 'cancelled')
-RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at
 `
 
 func (q *Queries) CancelJob(ctx context.Context, id int64) (Job, error) {
@@ -78,6 +143,7 @@ func (q *Queries) CancelJob(ctx context.Context, id int64) (Job, error) {
 		&i.LlmConfig,
 		&i.IdempotencyKey,
 		&i.CancelledAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -95,7 +161,7 @@ WHERE id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at
 `
 
 func (q *Queries) ClaimJob(ctx context.Context, lockedUntil pgtype.Timestamptz) (Job, error) {
@@ -119,6 +185,7 @@ func (q *Queries) ClaimJob(ctx context.Context, lockedUntil pgtype.Timestamptz) 
 		&i.LlmConfig,
 		&i.IdempotencyKey,
 		&i.CancelledAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -136,6 +203,36 @@ func (q *Queries) CountActiveJobs(ctx context.Context) (int32, error) {
 	return active_count, err
 }
 
+const countJobs = `-- name: CountJobs :one
+SELECT COUNT(*)::int AS total
+FROM jobs j
+JOIN sites s ON s.id = j.site_id
+WHERE ($1::text IS NULL OR j.status = $1::text)
+  AND (
+      $2::text = 'all'
+      OR ($2::text = 'archived' AND j.archived_at IS NOT NULL)
+      OR ($2::text = 'active' AND j.archived_at IS NULL)
+  )
+  AND (
+      $3::text IS NULL
+      OR s.host ILIKE '%' || $3::text || '%'
+      OR COALESCE(j.requirements, '') ILIKE '%' || $3::text || '%'
+  )
+`
+
+type CountJobsParams struct {
+	Status      pgtype.Text `json:"status"`
+	ArchiveMode string      `json:"archive_mode"`
+	Search      pgtype.Text `json:"search"`
+}
+
+func (q *Queries) CountJobs(ctx context.Context, arg CountJobsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countJobs, arg.Status, arg.ArchiveMode, arg.Search)
+	var total int32
+	err := row.Scan(&total)
+	return total, err
+}
+
 const createJob = `-- name: CreateJob :one
 INSERT INTO jobs (
     site_id,
@@ -149,7 +246,7 @@ INSERT INTO jobs (
     idempotency_key
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at
 `
 
 type CreateJobParams struct {
@@ -195,8 +292,23 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		&i.LlmConfig,
 		&i.IdempotencyKey,
 		&i.CancelledAt,
+		&i.ArchivedAt,
 	)
 	return i, err
+}
+
+const deleteFinishedJob = `-- name: DeleteFinishedJob :execrows
+DELETE FROM jobs
+WHERE id = $1
+  AND status IN ('done', 'failed', 'cancelled')
+`
+
+func (q *Queries) DeleteFinishedJob(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFinishedJob, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const extendJobLock = `-- name: ExtendJobLock :exec
@@ -262,7 +374,7 @@ func (q *Queries) FailJobImmediately(ctx context.Context, arg FailJobImmediately
 }
 
 const getJob = `-- name: GetJob :one
-SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at FROM jobs
+SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at FROM jobs
 WHERE id = $1
 `
 
@@ -287,12 +399,13 @@ func (q *Queries) GetJob(ctx context.Context, id int64) (Job, error) {
 		&i.LlmConfig,
 		&i.IdempotencyKey,
 		&i.CancelledAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
 
 const getJobByIdempotencyKey = `-- name: GetJobByIdempotencyKey :one
-SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at FROM jobs
+SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at FROM jobs
 WHERE idempotency_key = $1
 `
 
@@ -317,6 +430,7 @@ func (q *Queries) GetJobByIdempotencyKey(ctx context.Context, idempotencyKey pgt
 		&i.LlmConfig,
 		&i.IdempotencyKey,
 		&i.CancelledAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -367,20 +481,32 @@ func (q *Queries) HasActiveJobForSite(ctx context.Context, siteID int64) (bool, 
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT j.id, j.site_id, j.status, j.articles_count, j.requirements, j.attempts, j.last_error, j.locked_until, j.created_at, j.updated_at, j.start_after, j.require_approval, j.custom_seeds, j.preset_id, j.llm_config, j.idempotency_key, j.cancelled_at, s.host AS site_host, s.url AS site_url,
+SELECT j.id, j.site_id, j.status, j.articles_count, j.requirements, j.attempts, j.last_error, j.locked_until, j.created_at, j.updated_at, j.start_after, j.require_approval, j.custom_seeds, j.preset_id, j.llm_config, j.idempotency_key, j.cancelled_at, j.archived_at, s.host AS site_host, s.url AS site_url,
        COALESCE((SELECT SUM(lc.cost_usd) FROM llm_calls lc WHERE lc.job_id = j.id), 0)::float8 AS total_cost_usd,
        (SELECT COUNT(*)::int FROM articles a WHERE a.job_id = j.id AND a.status IN ('checked', 'published')) AS completed_articles
 FROM jobs j
 JOIN sites s ON s.id = j.site_id
 WHERE ($3::text IS NULL OR j.status = $3::text)
+  AND (
+      $4::text = 'all'
+      OR ($4::text = 'archived' AND j.archived_at IS NOT NULL)
+      OR ($4::text = 'active' AND j.archived_at IS NULL)
+  )
+  AND (
+      $5::text IS NULL
+      OR s.host ILIKE '%' || $5::text || '%'
+      OR COALESCE(j.requirements, '') ILIKE '%' || $5::text || '%'
+  )
 ORDER BY j.created_at DESC
 LIMIT $1 OFFSET $2
 `
 
 type ListJobsParams struct {
-	Limit  int32       `json:"limit"`
-	Offset int32       `json:"offset"`
-	Status pgtype.Text `json:"status"`
+	Limit       int32       `json:"limit"`
+	Offset      int32       `json:"offset"`
+	Status      pgtype.Text `json:"status"`
+	ArchiveMode string      `json:"archive_mode"`
+	Search      pgtype.Text `json:"search"`
 }
 
 type ListJobsRow struct {
@@ -401,6 +527,7 @@ type ListJobsRow struct {
 	LlmConfig         []byte             `json:"llm_config"`
 	IdempotencyKey    pgtype.Text        `json:"idempotency_key"`
 	CancelledAt       pgtype.Timestamptz `json:"cancelled_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
 	SiteHost          string             `json:"site_host"`
 	SiteUrl           string             `json:"site_url"`
 	TotalCostUsd      float64            `json:"total_cost_usd"`
@@ -408,7 +535,13 @@ type ListJobsRow struct {
 }
 
 func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]ListJobsRow, error) {
-	rows, err := q.db.Query(ctx, listJobs, arg.Limit, arg.Offset, arg.Status)
+	rows, err := q.db.Query(ctx, listJobs,
+		arg.Limit,
+		arg.Offset,
+		arg.Status,
+		arg.ArchiveMode,
+		arg.Search,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -434,6 +567,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]ListJobsR
 			&i.LlmConfig,
 			&i.IdempotencyKey,
 			&i.CancelledAt,
+			&i.ArchivedAt,
 			&i.SiteHost,
 			&i.SiteUrl,
 			&i.TotalCostUsd,
@@ -497,7 +631,7 @@ SET status = $2,
     updated_at = now()
 WHERE id = $1
   AND status IN ('failed', 'cancelled')
-RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at
 `
 
 type RetryJobParams struct {
@@ -526,6 +660,41 @@ func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (Job, error)
 		&i.LlmConfig,
 		&i.IdempotencyKey,
 		&i.CancelledAt,
+		&i.ArchivedAt,
+	)
+	return i, err
+}
+
+const unarchiveJob = `-- name: UnarchiveJob :one
+UPDATE jobs
+SET archived_at = NULL,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at, archived_at
+`
+
+func (q *Queries) UnarchiveJob(ctx context.Context, id int64) (Job, error) {
+	row := q.db.QueryRow(ctx, unarchiveJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }

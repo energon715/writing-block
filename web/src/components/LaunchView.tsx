@@ -20,8 +20,18 @@ import {
   ModelContextItem,
 } from "@/lib/api"
 import { LiquidButton } from "@/components/ui/button"
+import { GlassNumberStepper, GlassSelect } from "@/components/ui/glass-controls"
 import { UnbloMark } from "@/components/UnbloBrand"
 import { cn } from "@/lib/utils"
+
+function pluralArticles(n: number): string {
+  const mod100 = n % 100
+  const mod10 = n % 10
+  if (mod100 >= 11 && mod100 <= 14) return "статей"
+  if (mod10 === 1) return "статья"
+  if (mod10 >= 2 && mod10 <= 4) return "статьи"
+  return "статей"
+}
 
 interface LaunchViewProps {
   stats: GlobalStats | null
@@ -199,7 +209,7 @@ export function LaunchView({
   return (
     <div className="mx-auto w-full max-w-[1392px] space-y-6 px-4 pb-16 pt-5">
       {/* HERO LAUNCH ISLAND (OpenPencil v2 — Первый вход) */}
-      <section className="glass-island relative overflow-hidden rounded-[28px] px-6 py-10 md:px-12 md:py-12">
+      <section className="glass-island relative overflow-visible rounded-[28px] px-6 py-10 md:px-12 md:py-12">
         <div className="mx-auto flex max-w-[880px] flex-col items-center text-center">
           <UnbloMark size={64} className="mb-5" />
 
@@ -228,17 +238,18 @@ export function LaunchView({
                 </span>
               </div>
 
-              <select
+              <GlassNumberStepper
                 value={articlesCount}
-                onChange={(e) => setArticlesCount(Number(e.target.value))}
-                className="glass-field h-[48px] cursor-pointer rounded-2xl px-4 text-sm font-medium text-white md:w-[155px]"
-              >
-                {[1, 2, 3, 5, 8, 10, 15, 20].map((n) => (
-                  <option key={n} value={n} className="bg-[#1C1028] text-white">
-                    {n} {n === 1 ? "статья" : n < 5 ? "статьи" : "статей"}
-                  </option>
-                ))}
-              </select>
+                onChange={setArticlesCount}
+                min={1}
+                max={20}
+                step={1}
+                size="lg"
+                accent="gold"
+                formatSuffix={pluralArticles}
+                ariaLabel="Количество статей"
+                className="md:w-[162px]"
+              />
 
               <LiquidButton
                 type="submit"
@@ -337,21 +348,19 @@ export function LaunchView({
                   <div className="flex items-center gap-2 text-xs text-[#C7B6D6]">
                     <Clock className="h-3.5 w-3.5 text-[#E54F6D]" />
                     <span>Окно отмены (Undo):</span>
-                    <select
-                      value={undoDelay}
-                      onChange={(e) => setUndoDelay(Number(e.target.value))}
-                      className="glass-field rounded-lg px-2.5 py-1 font-mono text-xs text-white"
-                    >
-                      <option value={0} className="bg-[#1C1028]">
-                        0 сек (сразу)
-                      </option>
-                      <option value={5} className="bg-[#1C1028]">
-                        5 сек (рекомендуется)
-                      </option>
-                      <option value={10} className="bg-[#1C1028]">
-                        10 сек
-                      </option>
-                    </select>
+                    <GlassSelect
+                      value={String(undoDelay)}
+                      onChange={(v) => setUndoDelay(Number(v))}
+                      compact
+                      align="right"
+                      direction="up"
+                      className="w-[175px]"
+                      options={[
+                        { value: "0", label: "0 сек (сразу)", dotColor: "#8E7AA3" },
+                        { value: "5", label: "5 сек (рекомендуется)", dotColor: "#F8C630" },
+                        { value: "10", label: "10 сек", dotColor: "#E54F6D" },
+                      ]}
+                    />
                   </div>
                 </div>
               </div>
@@ -483,27 +492,42 @@ export function LaunchView({
                   <label className="mb-1 block text-[11px] font-medium text-[#C7B6D6]">
                     Провайдер
                   </label>
-                  <select
+                  <GlassSelect
                     value={provider}
-                    onChange={(e) => setProvider(e.target.value)}
-                    className="glass-field h-10 w-full cursor-pointer rounded-xl px-3 font-mono text-xs text-white"
-                  >
-                    <option value="" className="bg-[#1C1028]">
-                      По умолчанию ({stats?.default_provider || "server"})
-                    </option>
-                    <option value="openai" className="bg-[#1C1028]">
-                      OpenRouter / OpenAI API
-                    </option>
-                    <option value="ollama" className="bg-[#1C1028]">
-                      Ollama (локальная, $0)
-                    </option>
-                    <option value="codex_cli" className="bg-[#1C1028]">
-                      Codex CLI
-                    </option>
-                    <option value="mock" className="bg-[#1C1028]">
-                      Mock (быстрый тест без токенов)
-                    </option>
-                  </select>
+                    onChange={setProvider}
+                    options={[
+                      {
+                        value: "",
+                        label: `По умолчанию (${stats?.default_provider || "server"})`,
+                        hint: "Основной + автоматический Fallback",
+                        dotColor: "#F8C630",
+                      },
+                      {
+                        value: "openai",
+                        label: "OpenRouter / OpenAI API",
+                        hint: "Внешняя облачная модель",
+                        dotColor: "#E54F6D",
+                      },
+                      {
+                        value: "ollama",
+                        label: "Ollama (локальная, $0)",
+                        hint: "Запуск на локальном сервере",
+                        dotColor: "#9B72CF",
+                      },
+                      {
+                        value: "codex_cli",
+                        label: "Codex CLI",
+                        hint: "Через локальный бинарник codex",
+                        dotColor: "#7E6BFF",
+                      },
+                      {
+                        value: "mock",
+                        label: "Mock (быстрый тест)",
+                        hint: "Без траты токенов и API-ключей",
+                        dotColor: "#C7B6D6",
+                      },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -536,14 +560,15 @@ export function LaunchView({
                     <label className="mb-1 block text-[11px] font-medium text-[#C7B6D6]">
                       Temperature
                     </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="1.5"
-                      value={temperature}
-                      onChange={(e) => setTemperature(e.target.value)}
-                      className="glass-field h-10 w-full rounded-xl px-3 font-mono text-xs text-[#F8C630]"
+                    <GlassNumberStepper
+                      value={parseFloat(temperature) || 0.6}
+                      onChange={(v) => setTemperature(v.toFixed(1))}
+                      min={0}
+                      max={1.5}
+                      step={0.1}
+                      decimals={1}
+                      accent="gold"
+                      ariaLabel="Temperature"
                     />
                   </div>
                 </div>
@@ -615,26 +640,26 @@ export function LaunchView({
                     <label className="mb-1 block text-[11px] font-medium text-[#C7B6D6]">
                       Мин. слов
                     </label>
-                    <input
-                      type="number"
-                      min="200"
-                      max="4000"
-                      value={minWords}
-                      onChange={(e) => setMinWords(e.target.value)}
-                      className="glass-field h-10 w-full rounded-xl px-3 font-mono text-xs text-white"
+                    <GlassNumberStepper
+                      value={parseInt(minWords, 10) || 500}
+                      onChange={(v) => setMinWords(String(v))}
+                      min={200}
+                      max={4000}
+                      step={100}
+                      ariaLabel="Минимум слов"
                     />
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[#C7B6D6]">
                       Макс. слов
                     </label>
-                    <input
-                      type="number"
-                      min="300"
-                      max="5000"
-                      value={maxWords}
-                      onChange={(e) => setMaxWords(e.target.value)}
-                      className="glass-field h-10 w-full rounded-xl px-3 font-mono text-xs text-white"
+                    <GlassNumberStepper
+                      value={parseInt(maxWords, 10) || 1500}
+                      onChange={(v) => setMaxWords(String(v))}
+                      min={300}
+                      max={5000}
+                      step={100}
+                      ariaLabel="Максимум слов"
                     />
                   </div>
                 </div>

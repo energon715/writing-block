@@ -8,20 +8,13 @@ import {
   setStoredAPIKey,
 } from "@/lib/api"
 import { LiquidButton } from "@/components/ui/button"
+import { GlassSelect } from "@/components/ui/glass-controls"
 
 interface ContextsViewProps {
   contexts: ModelContextItem[]
   presets: GenerationPreset[]
   onRefresh: () => void
 }
-
-const CATEGORIES: { id: ModelContextItem["category"]; label: string }[] = [
-  { id: "brand_voice", label: "Редполитика / Тон (brand_voice)" },
-  { id: "facts", label: "Факты и УТП компании (facts)" },
-  { id: "products", label: "Услуги, товары и цены (products)" },
-  { id: "restrictions", label: "Запреты и оговорки (restrictions)" },
-  { id: "custom", label: "Произвольный контекст (custom)" },
-]
 
 export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps) {
   const [name, setName] = useState("")
@@ -121,19 +114,17 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
               <label className="mb-1 block text-xs font-medium text-[#C7B6D6]">
                 Категория
               </label>
-              <select
+              <GlassSelect
                 value={category}
-                onChange={(e) =>
-                  setCategory(e.target.value as ModelContextItem["category"])
-                }
-                className="glass-field h-10 w-full cursor-pointer rounded-xl px-3 text-xs text-white"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-[#1C1028]">
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setCategory(v as ModelContextItem["category"])}
+                options={[
+                  { value: "brand_voice", label: "Редполитика / Тон", hint: "brand_voice", dotColor: "#F8C630" },
+                  { value: "facts", label: "Факты и УТП компании", hint: "facts", dotColor: "#7E6BFF" },
+                  { value: "products", label: "Услуги, товары и цены", hint: "products", dotColor: "#9B72CF" },
+                  { value: "restrictions", label: "Запреты и оговорки", hint: "restrictions", dotColor: "#E54F6D" },
+                  { value: "custom", label: "Произвольный контекст", hint: "custom", dotColor: "#C7B6D6" },
+                ]}
+              />
             </div>
 
             <div>

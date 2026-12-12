@@ -166,6 +166,7 @@ func ClusterKeywords(items []ScoredKeyword, similarityThreshold float64) []Clust
 
 	type builder struct {
 		keywords []ScoredKeyword
+		sum      []float32
 		centroid []float32
 	}
 
@@ -184,17 +185,21 @@ func ClusterKeywords(items []ScoredKeyword, similarityThreshold float64) []Clust
 		}
 
 		if bestIdx == -1 {
+			embCopy := append([]float32(nil), kw.Embedding...)
 			builders = append(builders, builder{
 				keywords: []ScoredKeyword{kw},
+				sum:      embCopy,
 				centroid: append([]float32(nil), kw.Embedding...),
 			})
 		} else {
-			builders[bestIdx].keywords = append(builders[bestIdx].keywords, kw)
-			vecs := make([][]float32, len(builders[bestIdx].keywords))
-			for j, k := range builders[bestIdx].keywords {
-				vecs[j] = k.Embedding
+			b := &builders[bestIdx]
+			b.keywords = append(b.keywords, kw)
+			if len(kw.Embedding) > 0 && len(b.sum) == len(kw.Embedding) {
+				for d, v := range kw.Embedding {
+					b.sum[d] += v
+				}
+				b.centroid = llm.NormalizeVectorDim(b.sum, len(b.sum))
 			}
-			builders[bestIdx].centroid = MeanVector(vecs)
 		}
 	}
 

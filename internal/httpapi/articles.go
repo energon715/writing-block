@@ -71,6 +71,81 @@ type ArticleVersionResponse struct {
 	CreatedAt       time.Time       `json:"created_at"`
 }
 
+func (h *ArticlesHandler) ListJournal(w http.ResponseWriter, r *http.Request) {
+	limit := int32(25)
+	offset := int32(0)
+	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v <= 100 {
+		limit = int32(v)
+	}
+	if v, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && v >= 0 {
+		offset = int32(v)
+	}
+
+	var statusFilter pgtype.Text
+	if st := strings.TrimSpace(r.URL.Query().Get("status")); st != "" {
+		statusFilter = pgtype.Text{String: st, Valid: true}
+	}
+	var searchFilter pgtype.Text
+	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
+		searchFilter = pgtype.Text{String: q, Valid: true}
+	}
+	archiveMode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("archived")))
+	switch archiveMode {
+	case "all", "archived", "active":
+	default:
+		archiveMode = "all"
+	}
+
+	rows, err := h.queries.ListArticlesJournal(r.Context(), db.ListArticlesJournalParams{
+		Status:      statusFilter,
+		ArchiveMode: archiveMode,
+		Search:      searchFilter,
+		Limit:       limit,
+		Offset:      offset,
+	})
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "list articles journal error")
+		return
+	}
+
+	total, err := h.queries.CountArticlesJournal(r.Context(), db.CountArticlesJournalParams{
+		Status:      statusFilter,
+		ArchiveMode: archiveMode,
+		Search:      searchFilter,
+	})
+	if err != nil {
+		total = int32(len(rows))
+	}
+
+	items := make([]map[string]any, 0, len(rows))
+	for _, a := range rows {
+		items = append(items, map[string]any{
+			"id":               a.ID,
+			"job_id":           a.JobID,
+			"cluster_id":       a.ClusterID,
+			"site_host":        a.SiteHost,
+			"cluster_name":     a.ClusterName,
+			"status":           a.Status,
+			"title":            textPtr(a.Title.String, a.Title.Valid),
+			"meta_title":       textPtr(a.MetaTitle.String, a.MetaTitle.Valid),
+			"meta_description": textPtr(a.MetaDescription.String, a.MetaDescription.Valid),
+			"qc_report":        rawJSON(a.QcReport),
+			"attempts":         a.Attempts,
+			"last_error":       textPtr(a.LastError.String, a.LastError.Valid),
+			"is_archived":      a.ArchivedAt.Valid || a.JobArchivedAt.Valid,
+			"created_at":       a.CreatedAt.Time,
+			"updated_at":       a.UpdatedAt.Time,
+		})
+	}
+
+	RespondJSON(w, http.StatusOK, map[string]any{
+		"articles": items,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+	})
+}
+
 func (h *ArticlesHandler) ListByJob(w http.ResponseWriter, r *http.Request) {
 	jobID, ok := parseIDParam(w, r, "id", "job")
 	if !ok {

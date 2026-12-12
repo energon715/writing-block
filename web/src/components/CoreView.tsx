@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react"
 import {
+  Archive,
   Download,
   RefreshCw,
   Square,
@@ -31,6 +32,8 @@ interface CoreViewProps {
   selectedJobID: number | null
   onSelectJob: (id: number) => void
   onOpenArticle: (articleID: number) => void
+  onOpenJournal: () => void
+  onArchiveCompleted: () => Promise<void>
   onRefreshJobs: () => void
 }
 
@@ -47,6 +50,8 @@ export function CoreView({
   selectedJobID,
   onSelectJob,
   onOpenArticle,
+  onOpenJournal,
+  onArchiveCompleted,
   onRefreshJobs,
 }: CoreViewProps) {
   const [job, setJob] = useState<JobDetail | null>(null)
@@ -189,34 +194,48 @@ export function CoreView({
 
   return (
     <div className="mx-auto w-full max-w-[1392px] space-y-5 px-4 pb-16 pt-5">
-      {/* Horizontal Job Selector Strip */}
-      <div className="glass-island flex items-center gap-2 overflow-x-auto rounded-2xl px-4 py-2.5">
-        <span className="shrink-0 font-mono text-[11px] font-semibold text-[#BFAED0]">
-          Задания ({jobs.length}):
-        </span>
-        {jobs.length === 0 ? (
-          <span className="text-xs text-[#8E7AA3]">
-            Нет заданий — создайте первое на вкладке «Запуск».
+      {/* Horizontal Active Job Selector Strip */}
+      <div className="glass-island flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+          <span className="shrink-0 font-mono text-[11px] font-semibold text-[#BFAED0]">
+            Актуальные ({jobs.length}):
           </span>
-        ) : (
-          jobs.map((j) => (
-            <button
-              key={j.id}
-              type="button"
-              onClick={() => onSelectJob(j.id)}
-              className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition",
-                j.id === currentID
-                  ? "border-[#F8C630]/55 bg-[#451F55] text-white"
-                  : "border-white/10 bg-[#180E22]/75 text-[#C7B6D6] hover:border-white/25 hover:text-white"
-              )}
-            >
-              <span className="font-mono text-[11px] text-[#F8C630]">#{j.id}</span>
-              <span className="max-w-[150px] truncate font-medium">{j.site_host}</span>
-              <StatusBadge status={j.status} />
-            </button>
-          ))
-        )}
+          {jobs.length === 0 ? (
+            <span className="text-xs text-[#8E7AA3]">
+              Актуальный список пуст — все старые задания хранятся во вкладке «Журнал».
+            </span>
+          ) : (
+            jobs.map((j) => (
+              <button
+                key={j.id}
+                type="button"
+                onClick={() => onSelectJob(j.id)}
+                className={cn(
+                  "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition",
+                  j.id === currentID
+                    ? "border-[#F8C630]/55 bg-[#451F55] text-white"
+                    : "border-white/10 bg-[#180E22]/75 text-[#C7B6D6] hover:border-white/25 hover:text-white"
+                )}
+              >
+                <span className="font-mono text-[11px] text-[#F8C630]">#{j.id}</span>
+                <span className="max-w-[150px] truncate font-medium">{j.site_host}</span>
+                <StatusBadge status={j.status} />
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {jobs.some((j) => !isActiveStatus(j.status)) && (
+            <LiquidButton size="sm" variant="ghost" onClick={onArchiveCompleted}>
+              <Archive className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Очистить завершённые</span>
+            </LiquidButton>
+          )}
+          <LiquidButton size="sm" variant="outline" onClick={onOpenJournal}>
+            <span>Журнал →</span>
+          </LiquidButton>
+        </div>
       </div>
 
       {!job ? (

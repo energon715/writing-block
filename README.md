@@ -54,10 +54,42 @@ Swagger UI: `http://localhost:8080/swagger/`
 
 ## Основные эндпоинты
 - `GET /health` — проверка состояния сервиса и БД
-- `POST /api/v1/jobs` — создать задание `{ "url": "https://example.com", "articles_count": 3, "requirements": "..." }`
+- `POST /api/v1/jobs` — создать задание (`url`, `articles_count`, `preset_id`, `context_ids`, `provider`, `custom_seeds`, `require_approval`, `idempotency_key`)
 - `GET /api/v1/jobs/{id}` — статус задания и потраченная сумма (`total_cost_usd`)
-- `GET /api/v1/jobs/{id}/articles` — список статей задания со статусами
-- `GET /api/v1/articles/{id}` — полная статья (текст Markdown, метатеги, бриф, отчёт QC)
+- `GET /api/v1/jobs/{id}/stream` — SSE-поток прогресса в реальном времени
+- `POST /api/v1/jobs/{id}/{cancel,retry,approve,archive,unarchive}` и `POST /api/v1/jobs/archive-completed` — управление очередью и архивом
+- `GET /api/v1/articles` — глобальный журнал всех сгенерированных статей (поиск `q`, `status`, `archived`, пагинация)
+- `GET /api/v1/articles/{id}` — полная статья (текст Markdown, метатеги, бриф, отчёт QC, снапшоты версий)
+- `GET /api/v1/presets`, `GET/POST /api/v1/contexts` — шаблоны настроек и контексты бренда
+
+## Локальный MCP-сервер (`unblo-mcp`)
+Для подключения Unblo к AI-клиентам (**Antigravity**, **Claude Code**, **Cursor**, **Codex**, **OpenCode**) в репозитории есть stdio JSON-RPC 2.0 MCP-сервер (`cmd/mcp`, `internal/mcpserver`), который работает поверх локального REST API.
+
+### Сборка бинарника
+```bash
+go build -o bin/unblo-mcp ./cmd/mcp
+```
+
+### Конфигурация MCP-клиента
+Убедитесь, что `cmd/api` и `cmd/worker` запущены (по умолчанию `http://localhost:8080`), и добавьте сервер в конфиг клиента:
+```json
+{
+  "mcpServers": {
+    "unblo": {
+      "command": "/АБСОЛЮТНЫЙ/ПУТЬ/ДО/writing-block/bin/unblo-mcp",
+      "env": {
+        "UNBLO_API_URL": "http://localhost:8080",
+        "UNBLO_API_KEY": ""
+      }
+    }
+  }
+}
+```
+> Если в `.env` задан `API_KEY`, укажите его же в `UNBLO_API_KEY`.
+
+### Доступные MCP-инструменты (10) и ресурсы (3)
+- **Tools:** `list_presets_and_contexts`, `add_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job` (`approve`/`cancel`/`retry`/`archive`/`unarchive`), `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`.
+- **Resources:** `unblo://stats`, `unblo://presets`, `unblo://contexts`.
 
 ## Тесты
 ```bash

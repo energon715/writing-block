@@ -36,6 +36,25 @@ export interface JobSummary {
   preset_id?: number | null
   total_cost_usd: number
   last_error?: string | null
+  archived_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface JournalArticleItem {
+  id: number
+  job_id: number
+  cluster_id: number
+  site_host: string
+  cluster_name: string
+  status: string
+  title?: string | null
+  meta_title?: string | null
+  meta_description?: string | null
+  qc_report?: QCReport | null
+  attempts: number
+  last_error?: string | null
+  is_archived: boolean
   created_at: string
   updated_at: string
 }
@@ -263,10 +282,61 @@ export const api = {
   health: () => apiFetch<{ status: string }>("/health"),
   stats: () => apiFetch<GlobalStats>("/api/v1/stats"),
 
-  listJobs: (status?: string, limit = 30) => {
-    const qs = new URLSearchParams({ limit: String(limit) })
-    if (status) qs.set("status", status)
-    return apiFetch<{ jobs: JobSummary[] }>(`/api/v1/jobs?${qs.toString()}`)
+  listJobs: (opts?: {
+    status?: string
+    archived?: "active" | "archived" | "all"
+    q?: string
+    limit?: number
+    offset?: number
+  }) => {
+    const qs = new URLSearchParams({
+      limit: String(opts?.limit ?? 30),
+      offset: String(opts?.offset ?? 0),
+      archived: opts?.archived ?? "active",
+    })
+    if (opts?.status) qs.set("status", opts.status)
+    if (opts?.q) qs.set("q", opts.q)
+    return apiFetch<{ jobs: JobSummary[]; total: number; limit: number; offset: number }>(
+      `/api/v1/jobs?${qs.toString()}`
+    )
+  },
+
+  archiveCompletedJobs: () =>
+    apiFetch<{ archived_count: number; archived_ids: number[] }>(
+      "/api/v1/jobs/archive-completed",
+      { method: "POST" }
+    ),
+  archiveJob: (id: number) =>
+    apiFetch<{ id: number; archived_at: string }>(`/api/v1/jobs/${id}/archive`, {
+      method: "POST",
+    }),
+  unarchiveJob: (id: number) =>
+    apiFetch<{ id: number; archived_at: null }>(`/api/v1/jobs/${id}/unarchive`, {
+      method: "POST",
+    }),
+  deleteJob: (id: number) =>
+    apiFetch<void>(`/api/v1/jobs/${id}`, { method: "DELETE" }),
+
+  listArticlesJournal: (opts?: {
+    status?: string
+    archived?: "active" | "archived" | "all"
+    q?: string
+    limit?: number
+    offset?: number
+  }) => {
+    const qs = new URLSearchParams({
+      limit: String(opts?.limit ?? 20),
+      offset: String(opts?.offset ?? 0),
+      archived: opts?.archived ?? "all",
+    })
+    if (opts?.status) qs.set("status", opts.status)
+    if (opts?.q) qs.set("q", opts.q)
+    return apiFetch<{
+      articles: JournalArticleItem[]
+      total: number
+      limit: number
+      offset: number
+    }>(`/api/v1/articles?${qs.toString()}`)
   },
 
   createJob: (

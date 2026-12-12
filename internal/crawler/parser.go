@@ -109,6 +109,7 @@ func ParseHTML(pageURL string, r io.Reader) (*ParsedPage, error) {
 }
 
 func cleanWhitespace(s string) string {
+	s = strings.ReplaceAll(s, "\x00", "")
 	return strings.Join(strings.Fields(s), " ")
 }
 

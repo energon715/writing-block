@@ -25,10 +25,44 @@ func (q *Queries) CancelIncompleteArticlesByJob(ctx context.Context, jobID int64
 	return err
 }
 
+const countArticlesJournal = `-- name: CountArticlesJournal :one
+SELECT COUNT(*)::int AS total
+FROM articles a
+JOIN jobs j ON j.id = a.job_id
+JOIN sites s ON s.id = j.site_id
+JOIN clusters c ON c.id = a.cluster_id
+WHERE ($1::text IS NULL OR a.status = $1::text)
+  AND (
+      $2::text = 'all'
+      OR ($2::text = 'archived' AND (a.archived_at IS NOT NULL OR j.archived_at IS NOT NULL))
+      OR ($2::text = 'active' AND a.archived_at IS NULL AND j.archived_at IS NULL)
+  )
+  AND (
+      $3::text IS NULL
+      OR COALESCE(a.title, '') ILIKE '%' || $3::text || '%'
+      OR COALESCE(a.meta_title, '') ILIKE '%' || $3::text || '%'
+      OR s.host ILIKE '%' || $3::text || '%'
+      OR c.name ILIKE '%' || $3::text || '%'
+  )
+`
+
+type CountArticlesJournalParams struct {
+	Status      pgtype.Text `json:"status"`
+	ArchiveMode string      `json:"archive_mode"`
+	Search      pgtype.Text `json:"search"`
+}
+
+func (q *Queries) CountArticlesJournal(ctx context.Context, arg CountArticlesJournalParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countArticlesJournal, arg.Status, arg.ArchiveMode, arg.Search)
+	var total int32
+	err := row.Scan(&total)
+	return total, err
+}
+
 const createArticle = `-- name: CreateArticle :one
 INSERT INTO articles (job_id, cluster_id)
 VALUES ($1, $2)
-RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback
+RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback, archived_at
 `
 
 type CreateArticleParams struct {
@@ -56,6 +90,7 @@ func (q *Queries) CreateArticle(ctx context.Context, arg CreateArticleParams) (A
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RegenFeedback,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -170,7 +205,7 @@ func (q *Queries) FailArticle(ctx context.Context, arg FailArticleParams) error 
 }
 
 const getArticle = `-- name: GetArticle :one
-SELECT id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback FROM articles
+SELECT id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback, archived_at FROM articles
 WHERE id = $1
 `
 
@@ -194,6 +229,7 @@ func (q *Queries) GetArticle(ctx context.Context, id int64) (Article, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RegenFeedback,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -285,7 +321,7 @@ func (q *Queries) ListArticleVersions(ctx context.Context, articleID int64) ([]A
 }
 
 const listArticlesByJob = `-- name: ListArticlesByJob :many
-SELECT id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback FROM articles
+SELECT id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback, archived_at FROM articles
 WHERE job_id = $1
 ORDER BY id ASC
 `
@@ -316,6 +352,116 @@ func (q *Queries) ListArticlesByJob(ctx context.Context, jobID int64) ([]Article
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RegenFeedback,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArticlesJournal = `-- name: ListArticlesJournal :many
+SELECT
+    a.id,
+    a.job_id,
+    a.cluster_id,
+    a.status,
+    a.title,
+    a.meta_title,
+    a.meta_description,
+    a.qc_report,
+    a.attempts,
+    a.last_error,
+    a.archived_at,
+    a.created_at,
+    a.updated_at,
+    s.host AS site_host,
+    c.name AS cluster_name,
+    j.archived_at AS job_archived_at
+FROM articles a
+JOIN jobs j ON j.id = a.job_id
+JOIN sites s ON s.id = j.site_id
+JOIN clusters c ON c.id = a.cluster_id
+WHERE ($3::text IS NULL OR a.status = $3::text)
+  AND (
+      $4::text = 'all'
+      OR ($4::text = 'archived' AND (a.archived_at IS NOT NULL OR j.archived_at IS NOT NULL))
+      OR ($4::text = 'active' AND a.archived_at IS NULL AND j.archived_at IS NULL)
+  )
+  AND (
+      $5::text IS NULL
+      OR COALESCE(a.title, '') ILIKE '%' || $5::text || '%'
+      OR COALESCE(a.meta_title, '') ILIKE '%' || $5::text || '%'
+      OR s.host ILIKE '%' || $5::text || '%'
+      OR c.name ILIKE '%' || $5::text || '%'
+  )
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListArticlesJournalParams struct {
+	Limit       int32       `json:"limit"`
+	Offset      int32       `json:"offset"`
+	Status      pgtype.Text `json:"status"`
+	ArchiveMode string      `json:"archive_mode"`
+	Search      pgtype.Text `json:"search"`
+}
+
+type ListArticlesJournalRow struct {
+	ID              int64              `json:"id"`
+	JobID           int64              `json:"job_id"`
+	ClusterID       int64              `json:"cluster_id"`
+	Status          string             `json:"status"`
+	Title           pgtype.Text        `json:"title"`
+	MetaTitle       pgtype.Text        `json:"meta_title"`
+	MetaDescription pgtype.Text        `json:"meta_description"`
+	QcReport        []byte             `json:"qc_report"`
+	Attempts        int32              `json:"attempts"`
+	LastError       pgtype.Text        `json:"last_error"`
+	ArchivedAt      pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	SiteHost        string             `json:"site_host"`
+	ClusterName     string             `json:"cluster_name"`
+	JobArchivedAt   pgtype.Timestamptz `json:"job_archived_at"`
+}
+
+func (q *Queries) ListArticlesJournal(ctx context.Context, arg ListArticlesJournalParams) ([]ListArticlesJournalRow, error) {
+	rows, err := q.db.Query(ctx, listArticlesJournal,
+		arg.Limit,
+		arg.Offset,
+		arg.Status,
+		arg.ArchiveMode,
+		arg.Search,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArticlesJournalRow
+	for rows.Next() {
+		var i ListArticlesJournalRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.JobID,
+			&i.ClusterID,
+			&i.Status,
+			&i.Title,
+			&i.MetaTitle,
+			&i.MetaDescription,
+			&i.QcReport,
+			&i.Attempts,
+			&i.LastError,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SiteHost,
+			&i.ClusterName,
+			&i.JobArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -389,7 +535,7 @@ SET status = CASE WHEN brief IS NOT NULL THEN 'brief_ready' ELSE 'pending' END,
     last_error = NULL,
     updated_at = now()
 WHERE id = $1
-RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback
+RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback, archived_at
 `
 
 type QueueArticleRegenerationParams struct {
@@ -417,6 +563,7 @@ func (q *Queries) QueueArticleRegeneration(ctx context.Context, arg QueueArticle
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RegenFeedback,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -448,7 +595,7 @@ SET title = $2,
     last_error = NULL,
     updated_at = now()
 WHERE id = $1
-RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback
+RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback, archived_at
 `
 
 type RestoreArticleFromVersionParams struct {
@@ -489,6 +636,7 @@ func (q *Queries) RestoreArticleFromVersion(ctx context.Context, arg RestoreArti
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RegenFeedback,
+		&i.ArchivedAt,
 	)
 	return i, err
 }

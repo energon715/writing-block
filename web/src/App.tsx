@@ -14,6 +14,7 @@ import { AppTab, Topbar } from "@/components/Topbar"
 import { LaunchView } from "@/components/LaunchView"
 import { CoreView } from "@/components/CoreView"
 import { ArticleView } from "@/components/ArticleView"
+import { JournalView } from "@/components/JournalView"
 import { ContextsView } from "@/components/ContextsView"
 import { cn } from "@/lib/utils"
 
@@ -23,9 +24,15 @@ interface UndoToastState {
   remaining: number
 }
 
+const PORTAL_ENTERED_KEY = "unblo_portal_entered"
+
 export default function App() {
-  const [showPortal, setShowPortal] = useState(true)
-  const [appRevealed, setAppRevealed] = useState(false)
+  const alreadyEntered =
+    typeof window !== "undefined" &&
+    localStorage.getItem(PORTAL_ENTERED_KEY) === "1"
+
+  const [showPortal, setShowPortal] = useState(!alreadyEntered)
+  const [appRevealed, setAppRevealed] = useState(alreadyEntered)
 
   const [activeTab, setActiveTab] = useState<AppTab>("launch")
   const [apiOnline, setApiOnline] = useState(false)
@@ -50,7 +57,7 @@ export default function App() {
     try {
       const [s, j, p, c] = await Promise.all([
         api.stats(),
-        api.listJobs(undefined, 30),
+        api.listJobs({ archived: "active", limit: 30 }),
         api.listPresets(),
         api.listContexts(),
       ])
@@ -104,27 +111,37 @@ export default function App() {
     }
   }
 
+  async function handleArchiveCompleted() {
+    try {
+      await api.archiveCompletedJobs()
+      await refreshCoreData()
+    } catch {
+      // ignore
+    }
+  }
+
   return (
     <div className="relative min-h-screen bg-[#170D21] text-[#F8F4FC]">
       <GlassFilter />
 
-      {/* Fullscreen Dots Portal Entry -> Warp transition into Working Admin */}
+      {/* Fullscreen Dots Portal Entry -> Soft crossfade into Working Admin */}
       <PortalEntry
         visible={showPortal}
         onEnterComplete={() => {
+          localStorage.setItem(PORTAL_ENTERED_KEY, "1")
           setShowPortal(false)
           setAppRevealed(true)
         }}
       />
 
-      {/* Real Working Admin Panel with smooth scale+blur reveal */}
+      {/* Real Working Admin Panel with gentle, GPU-light reveal */}
       <div
         aria-hidden={!appRevealed}
         className={cn(
-          "relative min-h-screen transition-all duration-[750ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "relative min-h-screen will-change-[opacity,transform] transition-[opacity,transform] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
           appRevealed
-            ? "scale-100 opacity-100 blur-0"
-            : "pointer-events-none scale-[0.96] opacity-0 blur-[10px]"
+            ? "translate-y-0 scale-100 opacity-100"
+            : "pointer-events-none translate-y-2 scale-[0.985] opacity-0"
         )}
       >
         <AmbientGlow />
@@ -132,10 +149,7 @@ export default function App() {
         <Topbar
           activeTab={activeTab}
           onTabChange={setActiveTab}
-          onOpenPortal={() => {
-            setAppRevealed(false)
-            setShowPortal(true)
-          }}
+          onArchiveCompleted={handleArchiveCompleted}
           apiOnline={apiOnline}
           stats={stats}
           jobs={jobs}
@@ -166,6 +180,8 @@ export default function App() {
                 setSelectedArticleID(articleID)
                 setActiveTab("article")
               }}
+              onOpenJournal={() => setActiveTab("journal")}
+              onArchiveCompleted={handleArchiveCompleted}
               onRefreshJobs={refreshCoreData}
             />
           )}
@@ -175,6 +191,20 @@ export default function App() {
               articleID={selectedArticleID}
               onBackToCore={() => setActiveTab("core")}
               onRefreshJobs={refreshCoreData}
+            />
+          )}
+
+          {activeTab === "journal" && (
+            <JournalView
+              onOpenArticle={(articleID) => {
+                setSelectedArticleID(articleID)
+                setActiveTab("article")
+              }}
+              onSelectJob={(jobID) => {
+                setSelectedJobID(jobID)
+                setActiveTab("core")
+              }}
+              onRefreshActiveJobs={refreshCoreData}
             />
           )}
 

@@ -26,6 +26,7 @@ type Article struct {
 	CreatedAt       pgtype.Timestamptz  `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz  `json:"updated_at"`
 	RegenFeedback   pgtype.Text         `json:"regen_feedback"`
+	ArchivedAt      pgtype.Timestamptz  `json:"archived_at"`
 }
 
 type ArticleVersion struct {
@@ -89,6 +90,7 @@ type Job struct {
 	LlmConfig       []byte             `json:"llm_config"`
 	IdempotencyKey  pgtype.Text        `json:"idempotency_key"`
 	CancelledAt     pgtype.Timestamptz `json:"cancelled_at"`
+	ArchivedAt      pgtype.Timestamptz `json:"archived_at"`
 }
 
 type JobContext struct {

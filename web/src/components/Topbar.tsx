@@ -1,16 +1,16 @@
 import { useState, useRef, useEffect } from "react"
-import { ChevronDown, ChevronUp, X, ExternalLink, ArrowRight } from "lucide-react"
+import { ChevronDown, ChevronUp, X, ExternalLink, ArrowRight, Archive } from "lucide-react"
 import { GlobalStats, JobSummary } from "@/lib/api"
 import { LiquidButton } from "@/components/ui/button"
 import { StatusBadge, isActiveStatus, jobStepIndex } from "@/components/UnbloBrand"
 import { cn } from "@/lib/utils"
 
-export type AppTab = "launch" | "core" | "article" | "contexts"
+export type AppTab = "launch" | "core" | "article" | "journal" | "contexts"
 
 interface TopbarProps {
   activeTab: AppTab
   onTabChange: (tab: AppTab) => void
-  onOpenPortal: () => void
+  onArchiveCompleted: () => Promise<void>
   apiOnline: boolean
   stats: GlobalStats | null
   jobs: JobSummary[]
@@ -20,7 +20,7 @@ interface TopbarProps {
 export function Topbar({
   activeTab,
   onTabChange,
-  onOpenPortal,
+  onArchiveCompleted,
   apiOnline,
   stats,
   jobs,
@@ -28,7 +28,14 @@ export function Topbar({
 }: TopbarProps) {
   const [queueOpen, setQueueOpen] = useState(false)
   const [queueFilter, setQueueFilter] = useState<"all" | "active" | "done">("all")
+  const [confirmClear, setConfirmClear] = useState(false)
   const popRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!confirmClear) return
+    const t = setTimeout(() => setConfirmClear(false), 3500)
+    return () => clearTimeout(t)
+  }, [confirmClear])
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -53,7 +60,8 @@ export function Topbar({
     { id: "launch", label: "Запуск" },
     { id: "core", label: "Ядро и очередь" },
     { id: "article", label: "Статья и QC" },
-    { id: "contexts", label: "Контексты и шаблоны" },
+    { id: "journal", label: "Журнал" },
+    { id: "contexts", label: "Контексты" },
   ]
 
   const defaultProviderLabel = stats
@@ -69,8 +77,8 @@ export function Topbar({
         <div className="flex flex-wrap items-center gap-5">
           <button
             type="button"
-            onClick={onOpenPortal}
-            title="Вернуться на экран входа"
+            onClick={() => onTabChange("launch")}
+            title="Перейти на экран запуска"
             className="flex cursor-pointer items-center gap-2.5 text-left transition hover:opacity-85"
           >
             <span className="text-xl font-extrabold tracking-widest text-white">
@@ -270,22 +278,41 @@ export function Topbar({
               </div>
 
               {/* Footer */}
-              <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
                 <span className="font-mono text-[11px] text-[#BFAED0]">
                   За 24ч: ${(stats?.daily_cost_usd ?? 0).toFixed(3)} / $
                   {(stats?.daily_budget_usd ?? 10).toFixed(2)}
                 </span>
-                <LiquidButton
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    onTabChange("core")
-                    setQueueOpen(false)
-                  }}
-                >
-                  <span>Все задания</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </LiquidButton>
+                <div className="flex items-center gap-2">
+                  {jobs.some((j) => !isActiveStatus(j.status)) && (
+                    <LiquidButton
+                      size="sm"
+                      variant={confirmClear ? "gold" : "ghost"}
+                      onClick={async () => {
+                        if (!confirmClear) {
+                          setConfirmClear(true)
+                          return
+                        }
+                        setConfirmClear(false)
+                        await onArchiveCompleted()
+                      }}
+                    >
+                      <Archive className="h-3.5 w-3.5" />
+                      <span>{confirmClear ? "В архив?" : "Очистить"}</span>
+                    </LiquidButton>
+                  )}
+                  <LiquidButton
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onTabChange("journal")
+                      setQueueOpen(false)
+                    }}
+                  >
+                    <span>Журнал</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </LiquidButton>
+                </div>
               </div>
             </div>
           )}

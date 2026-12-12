@@ -106,9 +106,9 @@ func (h *ContextsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	created, err := h.queries.CreateContext(r.Context(), db.CreateContextParams{
 		SiteID:   siteID,
-		Name:     strings.TrimSpace(in.Name),
+		Name:     strings.TrimSpace(strings.ReplaceAll(in.Name, "\x00", "")),
 		Category: in.Category,
-		Content:  strings.TrimSpace(in.Content),
+		Content:  strings.TrimSpace(strings.ReplaceAll(in.Content, "\x00", "")),
 	})
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, "create context error")
