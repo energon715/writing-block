@@ -3,11 +3,17 @@ package worker
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
+
 	"writing-block/internal/config"
+	"writing-block/internal/crawler"
 	"writing-block/internal/db"
+	"writing-block/internal/keywords"
+	"writing-block/internal/llm"
+	"writing-block/internal/publisher"
+	"writing-block/internal/qc"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -21,31 +27,55 @@ type Step struct {
 	NextStatus string
 }
 
+type Deps struct {
+	Pool      *pgxpool.Pool
+	Queries   *db.Queries
+	Config    *config.Config
+	Crawler   *crawler.Crawler
+	LLM       llm.LLM
+	Embedder  llm.Embedder
+	Keywords  keywords.KeywordSource
+	QC        *qc.Checker
+	Publisher publisher.Publisher
+}
+
 type Worker struct {
 	pool          *pgxpool.Pool
 	queries       *db.Queries
-	config        config.Worker
+	cfg           *config.Config
+	crawler       *crawler.Crawler
+	llm           llm.LLM
+	embedder      llm.Embedder
+	keywords      keywords.KeywordSource
+	qc            *qc.Checker
+	publisher     publisher.Publisher
 	transitionMap map[string]Step
 }
 
-func New(pool *pgxpool.Pool, queries *db.Queries, cfg config.Worker) *Worker {
+func New(deps Deps) *Worker {
 	w := &Worker{
-		pool:    pool,
-		queries: queries,
-		config:  cfg,
+		pool:      deps.Pool,
+		queries:   deps.Queries,
+		cfg:       deps.Config,
+		crawler:   deps.Crawler,
+		llm:       deps.LLM,
+		embedder:  deps.Embedder,
+		keywords:  deps.Keywords,
+		qc:        deps.QC,
+		publisher: deps.Publisher,
 	}
 
 	w.transitionMap = map[string]Step{
 		"pending": {
-			StepFunc:   w.stepStub,
+			StepFunc:   w.stepPending,
 			NextStatus: "crawling",
 		},
 		"crawling": {
-			StepFunc:   w.stepStub,
+			StepFunc:   w.stepCrawling,
 			NextStatus: "collecting_keywords",
 		},
 		"collecting_keywords": {
-			StepFunc:   w.stepStub,
+			StepFunc:   w.stepCollectingKeywords,
 			NextStatus: "planning",
 		},
 		"planning": {
@@ -73,14 +103,14 @@ func (w *Worker) Run(ctx context.Context, workerID int) {
 		processed, err := w.processOnce(ctx)
 		if err != nil {
 			slog.Error("worker loop error", "worker_id", workerID, "error", err)
-			if err := sleepCtx(ctx, w.config.BaseCheckDelay); err != nil {
+			if err := sleepCtx(ctx, w.cfg.Worker.BaseCheckDelay); err != nil {
 				return
 			}
 			continue
 		}
 
 		if !processed {
-			if err := sleepCtx(ctx, w.config.BaseCheckDelay); err != nil {
+			if err := sleepCtx(ctx, w.cfg.Worker.BaseCheckDelay); err != nil {
 				return
 			}
 		}
@@ -89,7 +119,7 @@ func (w *Worker) Run(ctx context.Context, workerID int) {
 
 func (w *Worker) processOnce(ctx context.Context) (bool, error) {
 	lockedUntil := pgtype.Timestamptz{
-		Time:  time.Now().Add(w.config.LockDuration),
+		Time:  time.Now().Add(w.cfg.Worker.LockDuration),
 		Valid: true,
 	}
 
@@ -103,10 +133,9 @@ func (w *Worker) processOnce(ctx context.Context) (bool, error) {
 
 	val, ok := w.transitionMap[job.Status]
 	if !ok {
-		failErr := w.queries.FailJobAttempt(ctx, db.FailJobAttemptParams{
-			ID:          job.ID,
-			LastError:   "unknown status: " + job.Status,
-			MaxAttempts: int32(w.config.MaxTries),
+		failErr := w.queries.FailJobImmediately(ctx, db.FailJobImmediatelyParams{
+			ID:        job.ID,
+			LastError: pgtype.Text{String: "unknown status: " + job.Status, Valid: true},
 		})
 		if failErr != nil {
 			slog.Error("failed to record unknown status", "job_id", job.ID, "status", job.Status, "error", failErr)
@@ -114,17 +143,49 @@ func (w *Worker) processOnce(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 
-	if err := val.StepFunc(ctx, job); err != nil {
-		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+	// Renew lease periodically AND watch for external cancellation (`POST /jobs/{id}/cancel`).
+	stepCtx, stopWatcher, wasCancelled := w.startLeaseAndCancelWatcher(ctx, job.ID)
+	stepCtx = llm.WithCallMeta(stepCtx, job.ID, nil)
+
+	stepErr := val.StepFunc(stepCtx, job)
+	stopWatcher()
+
+	// If job was cancelled externally while running, exit cleanly without overwriting 'cancelled'.
+	if wasCancelled() {
+		slog.Info("job aborted due to user cancellation", "job_id", job.ID, "step", job.Status)
+		relCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = w.queries.ReleaseJobLock(relCtx, job.ID)
+		cancel()
+		return true, nil
+	}
+
+	if stepErr != nil {
+		if errors.Is(stepErr, context.Canceled) && ctx.Err() != nil {
+			// Release lock promptly on graceful worker shutdown.
+			relCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = w.queries.ReleaseJobLock(relCtx, job.ID)
+			cancel()
 			return false, nil
 		}
 
-		slog.Error("job step failed", "job_id", job.ID, "status", job.Status, "error", err)
+		slog.Error("job step failed", "job_id", job.ID, "status", job.Status, "error", stepErr)
+		w.logEvent(ctx, job.ID, nil, "step_failed", stepErr.Error(), map[string]any{"step": job.Status})
+
+		if llm.IsPermanent(stepErr) {
+			failErr := w.queries.FailJobImmediately(ctx, db.FailJobImmediatelyParams{
+				ID:        job.ID,
+				LastError: pgtype.Text{String: stepErr.Error(), Valid: true},
+			})
+			if failErr != nil {
+				slog.Error("failed to mark permanent job failure", "job_id", job.ID, "error", failErr)
+			}
+			return true, nil
+		}
 
 		failErr := w.queries.FailJobAttempt(ctx, db.FailJobAttemptParams{
 			ID:          job.ID,
-			LastError:   err.Error(),
-			MaxAttempts: int32(w.config.MaxTries),
+			LastError:   stepErr.Error(),
+			MaxAttempts: int32(w.cfg.Worker.MaxTries),
 		})
 		if failErr != nil {
 			slog.Error("failed to record job failure", "job_id", job.ID, "error", failErr)
@@ -132,93 +193,92 @@ func (w *Worker) processOnce(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 
+	nextStatus := val.NextStatus
+	if job.Status == "planning" && job.RequireApproval {
+		nextStatus = "awaiting_approval"
+	}
+
 	if err := w.queries.UpdateJobStatus(ctx, db.UpdateJobStatusParams{
 		ID:     job.ID,
-		Status: val.NextStatus,
+		Status: nextStatus,
 	}); err != nil {
 		return true, err
 	}
 
-	slog.Info("job step completed", "job_id", job.ID, "from", job.Status, "to", val.NextStatus)
+	w.logEvent(ctx, job.ID, nil, "status_changed", "Этап завершён: "+job.Status+" → "+nextStatus, map[string]any{
+		"from": job.Status,
+		"to":   nextStatus,
+	})
+	slog.Info("job step completed", "job_id", job.ID, "from", job.Status, "to", nextStatus)
 	return true, nil
 }
 
-func (w *Worker) stepStub(ctx context.Context, job db.Job) error {
-	slog.Info("running stub step", "job_id", job.ID, "status", job.Status)
-	return sleepCtx(ctx, time.Second)
+func (w *Worker) startLeaseAndCancelWatcher(parent context.Context, jobID int64) (context.Context, func(), func() bool) {
+	stepCtx, cancelStep := context.WithCancel(parent)
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+
+	var cancelled atomic.Bool
+	done := make(chan struct{})
+
+	renewInterval := w.cfg.Worker.LeaseRenewInterval
+	if renewInterval <= 0 {
+		renewInterval = time.Minute
+	}
+	const cancelPollInterval = 3 * time.Second
+
+	go func() {
+		defer close(done)
+		renewTicker := time.NewTicker(renewInterval)
+		cancelTicker := time.NewTicker(cancelPollInterval)
+		defer renewTicker.Stop()
+		defer cancelTicker.Stop()
+
+		for {
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-cancelTicker.C:
+				checkCtx, c := context.WithTimeout(watchCtx, 2*time.Second)
+				status, err := w.queries.GetJobStatus(checkCtx, jobID)
+				c()
+				if err == nil && status == "cancelled" {
+					cancelled.Store(true)
+					cancelStep()
+					return
+				}
+			case <-renewTicker.C:
+				nextLock := pgtype.Timestamptz{
+					Time:  time.Now().Add(w.cfg.Worker.LockDuration),
+					Valid: true,
+				}
+				extCtx, c := context.WithTimeout(watchCtx, 3*time.Second)
+				err := w.queries.ExtendJobLock(extCtx, db.ExtendJobLockParams{
+					ID:          jobID,
+					LockedUntil: nextLock,
+				})
+				c()
+				if err != nil && watchCtx.Err() == nil {
+					slog.Warn("failed to extend job lease", "job_id", jobID, "error", err)
+				}
+			}
+		}
+	}()
+
+	stop := func() {
+		cancelWatch()
+		cancelStep()
+		<-done
+	}
+
+	return stepCtx, stop, cancelled.Load
 }
 
-func (w *Worker) stepPlanning(ctx context.Context, job db.Job) error {
-	slog.Info("running planning stub", "job_id", job.ID, "articles_count", job.ArticlesCount)
-	if err := sleepCtx(ctx, time.Second); err != nil {
-		return err
-	}
-
-	existing, err := w.queries.ListArticlesByJob(ctx, job.ID)
-	if err != nil {
-		return err
-	}
-	if len(existing) > 0 {
-		return nil
-	}
-
-	tx, err := w.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	qtx := w.queries.WithTx(tx)
-
-	for i := int32(1); i <= job.ArticlesCount; i++ {
-		cluster, err := qtx.CreateCluster(ctx, db.CreateClusterParams{
-			JobID:  job.ID,
-			Name:   fmt.Sprintf("Topic %d for job %d", i, job.ID),
-			Intent: pgtype.Text{String: "informational", Valid: true},
-			Score:  pgtype.Float4{Float32: 1.0, Valid: true},
-		})
-		if err != nil {
-			return err
-		}
-
-		if _, err := qtx.CreateArticle(ctx, db.CreateArticleParams{
-			JobID:     job.ID,
-			ClusterID: cluster.ID,
-		}); err != nil {
-			return err
-		}
-	}
-
-	return tx.Commit(ctx)
-}
-
-func (w *Worker) stepGenerating(ctx context.Context, job db.Job) error {
-	slog.Info("running generating stub", "job_id", job.ID)
-
-	articles, err := w.queries.ListArticlesByJob(ctx, job.ID)
-	if err != nil {
-		return err
-	}
-
-	for _, article := range articles {
-		if article.Status == "published" {
-			continue
-		}
-
-		if err := sleepCtx(ctx, 500*time.Millisecond); err != nil {
-			return err
-		}
-
-		if err := w.queries.UpdateArticleStatus(ctx, db.UpdateArticleStatusParams{
-			ID:     article.ID,
-			Status: "published",
-		}); err != nil {
-			return err
-		}
-
-		slog.Info("article stub published", "job_id", job.ID, "article_id", article.ID)
-	}
-
+func (w *Worker) stepPending(ctx context.Context, job db.Job) error {
+	slog.Info("starting job pipeline", "job_id", job.ID, "site_id", job.SiteID, "articles_count", job.ArticlesCount)
+	w.logEvent(ctx, job.ID, nil, "job_started", "Воркер взял задание в работу", map[string]any{
+		"articles_count":   job.ArticlesCount,
+		"require_approval": job.RequireApproval,
+	})
 	return nil
 }
 

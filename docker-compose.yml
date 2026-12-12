@@ -9,11 +9,52 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?password error}
       POSTGRES_DB: ${POSTGRES_NAME}
     volumes:
-          - pg_data:/var/lib/postgresql/data
+      - pg_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_NAME}"]
       interval: 5s
       timeout: 5s
       retries: 5
+
+  # Локальная Ollama: запускается командой `docker compose --profile ollama up -d`
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  # Опциональный запуск API и воркера в контейнерах: `docker compose --profile app up -d --build`
+  api:
+    build: .
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_NAME}?sslmode=disable
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    entrypoint: ["/usr/local/bin/api"]
+
+  worker:
+    build: .
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_NAME}?sslmode=disable
+    entrypoint: ["/usr/local/bin/worker"]
+
 volumes:
   pg_data:
+  ollama_data:

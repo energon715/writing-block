@@ -9,12 +9,26 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	pgvector_go "github.com/pgvector/pgvector-go"
 )
+
+const cancelIncompleteArticlesByJob = `-- name: CancelIncompleteArticlesByJob :exec
+UPDATE articles
+SET status = 'cancelled',
+    updated_at = now()
+WHERE job_id = $1
+  AND status NOT IN ('checked', 'published', 'failed')
+`
+
+func (q *Queries) CancelIncompleteArticlesByJob(ctx context.Context, jobID int64) error {
+	_, err := q.db.Exec(ctx, cancelIncompleteArticlesByJob, jobID)
+	return err
+}
 
 const createArticle = `-- name: CreateArticle :one
 INSERT INTO articles (job_id, cluster_id)
 VALUES ($1, $2)
-RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at
+RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback
 `
 
 type CreateArticleParams struct {
@@ -41,6 +55,66 @@ func (q *Queries) CreateArticle(ctx context.Context, arg CreateArticleParams) (A
 		&i.Embedding,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RegenFeedback,
+	)
+	return i, err
+}
+
+const createArticleVersion = `-- name: CreateArticleVersion :one
+INSERT INTO article_versions (
+    article_id,
+    version_num,
+    title,
+    meta_title,
+    meta_description,
+    body,
+    brief,
+    qc_report,
+    reason
+)
+VALUES (
+    $1,
+    COALESCE((SELECT MAX(version_num) FROM article_versions WHERE article_id = $1), 0) + 1,
+    $2, $3, $4, $5, $6, $7, $8
+)
+RETURNING id, article_id, version_num, title, meta_title, meta_description, body, brief, qc_report, reason, created_at
+`
+
+type CreateArticleVersionParams struct {
+	ArticleID       int64       `json:"article_id"`
+	Title           pgtype.Text `json:"title"`
+	MetaTitle       pgtype.Text `json:"meta_title"`
+	MetaDescription pgtype.Text `json:"meta_description"`
+	Body            pgtype.Text `json:"body"`
+	Brief           []byte      `json:"brief"`
+	QcReport        []byte      `json:"qc_report"`
+	Reason          string      `json:"reason"`
+}
+
+func (q *Queries) CreateArticleVersion(ctx context.Context, arg CreateArticleVersionParams) (ArticleVersion, error) {
+	row := q.db.QueryRow(ctx, createArticleVersion,
+		arg.ArticleID,
+		arg.Title,
+		arg.MetaTitle,
+		arg.MetaDescription,
+		arg.Body,
+		arg.Brief,
+		arg.QcReport,
+		arg.Reason,
+	)
+	var i ArticleVersion
+	err := row.Scan(
+		&i.ID,
+		&i.ArticleID,
+		&i.VersionNum,
+		&i.Title,
+		&i.MetaTitle,
+		&i.MetaDescription,
+		&i.Body,
+		&i.Brief,
+		&i.QcReport,
+		&i.Reason,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -77,8 +151,141 @@ func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (C
 	return i, err
 }
 
+const failArticle = `-- name: FailArticle :exec
+UPDATE articles
+SET status = 'failed',
+    last_error = $2,
+    updated_at = now()
+WHERE id = $1
+`
+
+type FailArticleParams struct {
+	ID        int64       `json:"id"`
+	LastError pgtype.Text `json:"last_error"`
+}
+
+func (q *Queries) FailArticle(ctx context.Context, arg FailArticleParams) error {
+	_, err := q.db.Exec(ctx, failArticle, arg.ID, arg.LastError)
+	return err
+}
+
+const getArticle = `-- name: GetArticle :one
+SELECT id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback FROM articles
+WHERE id = $1
+`
+
+func (q *Queries) GetArticle(ctx context.Context, id int64) (Article, error) {
+	row := q.db.QueryRow(ctx, getArticle, id)
+	var i Article
+	err := row.Scan(
+		&i.ID,
+		&i.JobID,
+		&i.ClusterID,
+		&i.Status,
+		&i.Brief,
+		&i.Title,
+		&i.MetaTitle,
+		&i.MetaDescription,
+		&i.Body,
+		&i.QcReport,
+		&i.Attempts,
+		&i.LastError,
+		&i.Embedding,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RegenFeedback,
+	)
+	return i, err
+}
+
+const getArticleVersion = `-- name: GetArticleVersion :one
+SELECT id, article_id, version_num, title, meta_title, meta_description, body, brief, qc_report, reason, created_at FROM article_versions
+WHERE article_id = $1 AND version_num = $2
+`
+
+type GetArticleVersionParams struct {
+	ArticleID  int64 `json:"article_id"`
+	VersionNum int32 `json:"version_num"`
+}
+
+func (q *Queries) GetArticleVersion(ctx context.Context, arg GetArticleVersionParams) (ArticleVersion, error) {
+	row := q.db.QueryRow(ctx, getArticleVersion, arg.ArticleID, arg.VersionNum)
+	var i ArticleVersion
+	err := row.Scan(
+		&i.ID,
+		&i.ArticleID,
+		&i.VersionNum,
+		&i.Title,
+		&i.MetaTitle,
+		&i.MetaDescription,
+		&i.Body,
+		&i.Brief,
+		&i.QcReport,
+		&i.Reason,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getCluster = `-- name: GetCluster :one
+SELECT id, job_id, name, intent, score, created_at FROM clusters
+WHERE id = $1
+`
+
+func (q *Queries) GetCluster(ctx context.Context, id int64) (Cluster, error) {
+	row := q.db.QueryRow(ctx, getCluster, id)
+	var i Cluster
+	err := row.Scan(
+		&i.ID,
+		&i.JobID,
+		&i.Name,
+		&i.Intent,
+		&i.Score,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listArticleVersions = `-- name: ListArticleVersions :many
+SELECT id, article_id, version_num, title, meta_title, meta_description, body, brief, qc_report, reason, created_at FROM article_versions
+WHERE article_id = $1
+ORDER BY version_num DESC
+`
+
+func (q *Queries) ListArticleVersions(ctx context.Context, articleID int64) ([]ArticleVersion, error) {
+	rows, err := q.db.Query(ctx, listArticleVersions, articleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ArticleVersion
+	for rows.Next() {
+		var i ArticleVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.ArticleID,
+			&i.VersionNum,
+			&i.Title,
+			&i.MetaTitle,
+			&i.MetaDescription,
+			&i.Body,
+			&i.Brief,
+			&i.QcReport,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listArticlesByJob = `-- name: ListArticlesByJob :many
-SELECT id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at FROM articles
+SELECT id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback FROM articles
 WHERE job_id = $1
 ORDER BY id ASC
 `
@@ -108,6 +315,7 @@ func (q *Queries) ListArticlesByJob(ctx context.Context, jobID int64) ([]Article
 			&i.Embedding,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RegenFeedback,
 		); err != nil {
 			return nil, err
 		}
@@ -117,6 +325,253 @@ func (q *Queries) ListArticlesByJob(ctx context.Context, jobID int64) ([]Article
 		return nil, err
 	}
 	return items, nil
+}
+
+const listClustersByJob = `-- name: ListClustersByJob :many
+SELECT id, job_id, name, intent, score, created_at FROM clusters
+WHERE job_id = $1
+ORDER BY score DESC NULLS LAST, id ASC
+`
+
+func (q *Queries) ListClustersByJob(ctx context.Context, jobID int64) ([]Cluster, error) {
+	rows, err := q.db.Query(ctx, listClustersByJob, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Cluster
+	for rows.Next() {
+		var i Cluster
+		if err := rows.Scan(
+			&i.ID,
+			&i.JobID,
+			&i.Name,
+			&i.Intent,
+			&i.Score,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const minArticleDistanceForSite = `-- name: MinArticleDistanceForSite :one
+SELECT COALESCE(MIN(a.embedding <=> $2), 1.0)::float8 AS min_distance
+FROM articles a
+JOIN jobs j ON j.id = a.job_id
+WHERE j.site_id = $1
+  AND a.embedding IS NOT NULL
+  AND a.status IN ('generated', 'checked', 'published')
+`
+
+type MinArticleDistanceForSiteParams struct {
+	SiteID    int64               `json:"site_id"`
+	Embedding *pgvector_go.Vector `json:"embedding"`
+}
+
+func (q *Queries) MinArticleDistanceForSite(ctx context.Context, arg MinArticleDistanceForSiteParams) (float64, error) {
+	row := q.db.QueryRow(ctx, minArticleDistanceForSite, arg.SiteID, arg.Embedding)
+	var min_distance float64
+	err := row.Scan(&min_distance)
+	return min_distance, err
+}
+
+const queueArticleRegeneration = `-- name: QueueArticleRegeneration :one
+UPDATE articles
+SET status = CASE WHEN brief IS NOT NULL THEN 'brief_ready' ELSE 'pending' END,
+    regen_feedback = $2,
+    attempts = 0,
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback
+`
+
+type QueueArticleRegenerationParams struct {
+	ID            int64       `json:"id"`
+	RegenFeedback pgtype.Text `json:"regen_feedback"`
+}
+
+func (q *Queries) QueueArticleRegeneration(ctx context.Context, arg QueueArticleRegenerationParams) (Article, error) {
+	row := q.db.QueryRow(ctx, queueArticleRegeneration, arg.ID, arg.RegenFeedback)
+	var i Article
+	err := row.Scan(
+		&i.ID,
+		&i.JobID,
+		&i.ClusterID,
+		&i.Status,
+		&i.Brief,
+		&i.Title,
+		&i.MetaTitle,
+		&i.MetaDescription,
+		&i.Body,
+		&i.QcReport,
+		&i.Attempts,
+		&i.LastError,
+		&i.Embedding,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RegenFeedback,
+	)
+	return i, err
+}
+
+const resetArticlesForRetry = `-- name: ResetArticlesForRetry :exec
+UPDATE articles
+SET status = CASE WHEN brief IS NOT NULL THEN 'brief_ready' ELSE 'pending' END,
+    attempts = 0,
+    last_error = NULL,
+    updated_at = now()
+WHERE job_id = $1
+  AND status IN ('failed', 'cancelled')
+`
+
+func (q *Queries) ResetArticlesForRetry(ctx context.Context, jobID int64) error {
+	_, err := q.db.Exec(ctx, resetArticlesForRetry, jobID)
+	return err
+}
+
+const restoreArticleFromVersion = `-- name: RestoreArticleFromVersion :one
+UPDATE articles
+SET title = $2,
+    meta_title = $3,
+    meta_description = $4,
+    body = $5,
+    brief = $6,
+    qc_report = $7,
+    status = CASE WHEN $5::text IS NOT NULL AND $5::text <> '' THEN 'checked' ELSE 'brief_ready' END,
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback
+`
+
+type RestoreArticleFromVersionParams struct {
+	ID              int64       `json:"id"`
+	Title           pgtype.Text `json:"title"`
+	MetaTitle       pgtype.Text `json:"meta_title"`
+	MetaDescription pgtype.Text `json:"meta_description"`
+	Body            pgtype.Text `json:"body"`
+	Brief           []byte      `json:"brief"`
+	QcReport        []byte      `json:"qc_report"`
+}
+
+func (q *Queries) RestoreArticleFromVersion(ctx context.Context, arg RestoreArticleFromVersionParams) (Article, error) {
+	row := q.db.QueryRow(ctx, restoreArticleFromVersion,
+		arg.ID,
+		arg.Title,
+		arg.MetaTitle,
+		arg.MetaDescription,
+		arg.Body,
+		arg.Brief,
+		arg.QcReport,
+	)
+	var i Article
+	err := row.Scan(
+		&i.ID,
+		&i.JobID,
+		&i.ClusterID,
+		&i.Status,
+		&i.Brief,
+		&i.Title,
+		&i.MetaTitle,
+		&i.MetaDescription,
+		&i.Body,
+		&i.QcReport,
+		&i.Attempts,
+		&i.LastError,
+		&i.Embedding,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RegenFeedback,
+	)
+	return i, err
+}
+
+const updateArticleBrief = `-- name: UpdateArticleBrief :exec
+UPDATE articles
+SET brief = $2,
+    status = 'brief_ready',
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+`
+
+type UpdateArticleBriefParams struct {
+	ID    int64  `json:"id"`
+	Brief []byte `json:"brief"`
+}
+
+func (q *Queries) UpdateArticleBrief(ctx context.Context, arg UpdateArticleBriefParams) error {
+	_, err := q.db.Exec(ctx, updateArticleBrief, arg.ID, arg.Brief)
+	return err
+}
+
+const updateArticleContent = `-- name: UpdateArticleContent :exec
+UPDATE articles
+SET title = $2,
+    meta_title = $3,
+    meta_description = $4,
+    body = $5,
+    embedding = $6,
+    regen_feedback = NULL,
+    status = 'generated',
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+`
+
+type UpdateArticleContentParams struct {
+	ID              int64               `json:"id"`
+	Title           pgtype.Text         `json:"title"`
+	MetaTitle       pgtype.Text         `json:"meta_title"`
+	MetaDescription pgtype.Text         `json:"meta_description"`
+	Body            pgtype.Text         `json:"body"`
+	Embedding       *pgvector_go.Vector `json:"embedding"`
+}
+
+func (q *Queries) UpdateArticleContent(ctx context.Context, arg UpdateArticleContentParams) error {
+	_, err := q.db.Exec(ctx, updateArticleContent,
+		arg.ID,
+		arg.Title,
+		arg.MetaTitle,
+		arg.MetaDescription,
+		arg.Body,
+		arg.Embedding,
+	)
+	return err
+}
+
+const updateArticleQC = `-- name: UpdateArticleQC :exec
+UPDATE articles
+SET qc_report = $2,
+    status = $3,
+    attempts = attempts + 1,
+    last_error = $4,
+    updated_at = now()
+WHERE id = $1
+`
+
+type UpdateArticleQCParams struct {
+	ID        int64       `json:"id"`
+	QcReport  []byte      `json:"qc_report"`
+	Status    string      `json:"status"`
+	LastError pgtype.Text `json:"last_error"`
+}
+
+func (q *Queries) UpdateArticleQC(ctx context.Context, arg UpdateArticleQCParams) error {
+	_, err := q.db.Exec(ctx, updateArticleQC,
+		arg.ID,
+		arg.QcReport,
+		arg.Status,
+		arg.LastError,
+	)
+	return err
 }
 
 const updateArticleStatus = `-- name: UpdateArticleStatus :exec

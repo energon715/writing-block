@@ -1,2 +1,4 @@
 CLAUDE.md
 .env
+web/node_modules/
+web/dist/

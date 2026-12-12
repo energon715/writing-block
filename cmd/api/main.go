@@ -46,24 +46,88 @@ func main() {
 
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
+	r.Use(httpapi.SecurityHeaders)
+	r.Use(httpapi.CORS(cfg.Security.CORSAllowedOrigins))
+	r.Use(httpapi.RequestLogger)
 	r.Use(middleware.Recoverer)
 
 	queries := db.New(pool)
-	jobsHandler := httpapi.NewJobsHandler(pool, queries)
+	jobsHandler := httpapi.NewJobsHandler(pool, queries, cfg)
+	articlesHandler := httpapi.NewArticlesHandler(pool, queries)
+	presetsHandler := httpapi.NewPresetsHandler(pool, queries)
+	contextsHandler := httpapi.NewContextsHandler(queries)
+	statsHandler := httpapi.NewStatsHandler(queries, cfg)
+	rateLimiter := httpapi.NewRateLimiter(cfg.Security.WriteRPM, cfg.Security.ReadRPM)
 
 	r.Route("/api/v1", func(r chi.Router) {
+		r.Use(httpapi.APIKeyAuth(cfg.Security.APIKey))
+		r.Use(rateLimiter.Middleware)
+
+		// Dashboard & System stats
+		r.Get("/stats", statsHandler.GetStats)
+
+		// Jobs lifecycle, history, logs, export & SSE stream
+		r.Get("/jobs", jobsHandler.ListJobs)
 		r.Post("/jobs", jobsHandler.CreateJob)
 		r.Get("/jobs/{id}", jobsHandler.GetJob)
+		r.Post("/jobs/{id}/cancel", jobsHandler.CancelJob)
+		r.Post("/jobs/{id}/retry", jobsHandler.RetryJob)
+		r.Post("/jobs/{id}/approve", jobsHandler.ApproveJob)
+		r.Get("/jobs/{id}/events", jobsHandler.ListEvents)
+		r.Get("/jobs/{id}/keywords", jobsHandler.ListKeywords)
+		r.Get("/jobs/{id}/llm-calls", jobsHandler.ListLLMCalls)
+		r.Get("/jobs/{id}/export", jobsHandler.ExportZIP)
+		r.Get("/jobs/{id}/stream", jobsHandler.StreamProgress)
+		r.Get("/jobs/{id}/articles", articlesHandler.ListByJob)
+
+		// Articles, snapshots/versions, restore & manual regeneration
+		r.Get("/articles/{id}", articlesHandler.GetArticle)
+		r.Get("/articles/{id}/versions", articlesHandler.ListVersions)
+		r.Post("/articles/{id}/restore/{version}", articlesHandler.RestoreVersion)
+		r.Post("/articles/{id}/regenerate", articlesHandler.Regenerate)
+
+		// Generation Presets (templates of LLM + SEO settings)
+		r.Get("/presets", presetsHandler.List)
+		r.Post("/presets", presetsHandler.Create)
+		r.Put("/presets/{id}", presetsHandler.Update)
+		r.Delete("/presets/{id}", presetsHandler.Delete)
+
+		// Model Contexts (brand voice, products, facts, legal disclaimers)
+		r.Get("/contexts", contextsHandler.List)
+		r.Post("/contexts", contextsHandler.Create)
+		r.Put("/contexts/{id}", contextsHandler.Update)
+		r.Delete("/contexts/{id}", contextsHandler.Delete)
 	})
 
+	r.Get("/openapi.yaml", httpapi.ServeOpenAPI)
+	r.Get("/swagger", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/swagger/", http.StatusMovedPermanently)
+	})
+	r.Get("/swagger/*", httpapi.ServeSwaggerUI)
+
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		if err := pool.Ping(r.Context()); err != nil {
+		pingCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+
+		if err := pool.Ping(pingCtx); err != nil {
 			httpapi.RespondError(w, http.StatusServiceUnavailable, "database unavailable")
 			return
 		}
 
 		httpapi.RespondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+
+	// Serve built frontend (web/dist) directly on "/" if present.
+	if _, err := os.Stat("web/dist/index.html"); err == nil {
+		fs := http.FileServer(http.Dir("web/dist"))
+		r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+			if _, err := os.Stat("web/dist" + r.URL.Path); err == nil && r.URL.Path != "/" {
+				fs.ServeHTTP(w, r)
+				return
+			}
+			http.ServeFile(w, r, "web/dist/index.html")
+		})
+	}
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.HTTP.Port,
@@ -74,7 +138,11 @@ func main() {
 	}
 
 	go func() {
-		slog.Info("server is starting", "port", cfg.HTTP.Port)
+		slog.Info("server is starting",
+			"port", cfg.HTTP.Port,
+			"auth_enabled", cfg.Security.APIKey != "",
+			"write_rpm", cfg.Security.WriteRPM,
+		)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("server failed", "error", err)
 			os.Exit(1)

@@ -25,6 +25,21 @@ type Article struct {
 	Embedding       *pgvector_go.Vector `json:"embedding"`
 	CreatedAt       pgtype.Timestamptz  `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz  `json:"updated_at"`
+	RegenFeedback   pgtype.Text         `json:"regen_feedback"`
+}
+
+type ArticleVersion struct {
+	ID              int64              `json:"id"`
+	ArticleID       int64              `json:"article_id"`
+	VersionNum      int32              `json:"version_num"`
+	Title           pgtype.Text        `json:"title"`
+	MetaTitle       pgtype.Text        `json:"meta_title"`
+	MetaDescription pgtype.Text        `json:"meta_description"`
+	Body            pgtype.Text        `json:"body"`
+	Brief           []byte             `json:"brief"`
+	QcReport        []byte             `json:"qc_report"`
+	Reason          string             `json:"reason"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type Cluster struct {
@@ -36,17 +51,59 @@ type Cluster struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type GenerationPreset struct {
+	ID                int64              `json:"id"`
+	Name              string             `json:"name"`
+	Description       pgtype.Text        `json:"description"`
+	IsDefault         bool               `json:"is_default"`
+	LlmProvider       pgtype.Text        `json:"llm_provider"`
+	LlmModel          pgtype.Text        `json:"llm_model"`
+	LlmCheapModel     pgtype.Text        `json:"llm_cheap_model"`
+	Temperature       pgtype.Float4      `json:"temperature"`
+	Tone              pgtype.Text        `json:"tone"`
+	TargetAudience    pgtype.Text        `json:"target_audience"`
+	MinWords          pgtype.Int4        `json:"min_words"`
+	MaxWords          pgtype.Int4        `json:"max_words"`
+	EnableLlmJudge    bool               `json:"enable_llm_judge"`
+	ExtraInstructions pgtype.Text        `json:"extra_instructions"`
+	Restrictions      pgtype.Text        `json:"restrictions"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Job struct {
-	ID            int64              `json:"id"`
-	SiteID        int64              `json:"site_id"`
-	Status        string             `json:"status"`
-	ArticlesCount int32              `json:"articles_count"`
-	Requirements  pgtype.Text        `json:"requirements"`
-	Attempts      int32              `json:"attempts"`
-	LastError     pgtype.Text        `json:"last_error"`
-	LockedUntil   pgtype.Timestamptz `json:"locked_until"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	ID              int64              `json:"id"`
+	SiteID          int64              `json:"site_id"`
+	Status          string             `json:"status"`
+	ArticlesCount   int32              `json:"articles_count"`
+	Requirements    pgtype.Text        `json:"requirements"`
+	Attempts        int32              `json:"attempts"`
+	LastError       pgtype.Text        `json:"last_error"`
+	LockedUntil     pgtype.Timestamptz `json:"locked_until"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	StartAfter      pgtype.Timestamptz `json:"start_after"`
+	RequireApproval bool               `json:"require_approval"`
+	CustomSeeds     []byte             `json:"custom_seeds"`
+	PresetID        pgtype.Int8        `json:"preset_id"`
+	LlmConfig       []byte             `json:"llm_config"`
+	IdempotencyKey  pgtype.Text        `json:"idempotency_key"`
+	CancelledAt     pgtype.Timestamptz `json:"cancelled_at"`
+}
+
+type JobContext struct {
+	JobID     int64 `json:"job_id"`
+	ContextID int64 `json:"context_id"`
+}
+
+type JobEvent struct {
+	ID        int64              `json:"id"`
+	JobID     int64              `json:"job_id"`
+	ArticleID pgtype.Int8        `json:"article_id"`
+	EventType string             `json:"event_type"`
+	Message   string             `json:"message"`
+	Metadata  []byte             `json:"metadata"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type Keyword struct {
@@ -80,6 +137,16 @@ type LlmCall struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type ModelContext struct {
+	ID        int64              `json:"id"`
+	SiteID    pgtype.Int8        `json:"site_id"`
+	Name      string             `json:"name"`
+	Category  string             `json:"category"`
+	Content   string             `json:"content"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Page struct {
 	ID          int64               `json:"id"`
 	SiteID      int64               `json:"site_id"`
@@ -98,5 +165,11 @@ type Site struct {
 	Host      string             `json:"host"`
 	Url       string             `json:"url"`
 	CrawledAt pgtype.Timestamptz `json:"crawled_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type WordstatCache struct {
+	Seed      string             `json:"seed"`
+	Response  []byte             `json:"response"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }

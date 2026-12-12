@@ -11,19 +11,91 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const approveJob = `-- name: ApproveJob :one
+UPDATE jobs
+SET status = 'generating',
+    locked_until = NULL,
+    updated_at = now()
+WHERE id = $1
+  AND status = 'awaiting_approval'
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+`
+
+func (q *Queries) ApproveJob(ctx context.Context, id int64) (Job, error) {
+	row := q.db.QueryRow(ctx, approveJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
+const cancelJob = `-- name: CancelJob :one
+UPDATE jobs
+SET status = 'cancelled',
+    cancelled_at = now(),
+    locked_until = NULL,
+    updated_at = now()
+WHERE id = $1
+  AND status NOT IN ('done', 'failed', 'cancelled')
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+`
+
+func (q *Queries) CancelJob(ctx context.Context, id int64) (Job, error) {
+	row := q.db.QueryRow(ctx, cancelJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
 const claimJob = `-- name: ClaimJob :one
 UPDATE jobs
 SET locked_until = $1,
     updated_at = now()
 WHERE id = (
     SELECT id FROM jobs
-    WHERE status NOT IN ('done', 'failed')
+    WHERE status NOT IN ('done', 'failed', 'cancelled', 'awaiting_approval')
+      AND start_after <= now()
       AND (locked_until IS NULL OR locked_until < now())
     ORDER BY created_at ASC
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
 `
 
 func (q *Queries) ClaimJob(ctx context.Context, lockedUntil pgtype.Timestamptz) (Job, error) {
@@ -40,24 +112,70 @@ func (q *Queries) ClaimJob(ctx context.Context, lockedUntil pgtype.Timestamptz) 
 		&i.LockedUntil,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
 	)
 	return i, err
 }
 
+const countActiveJobs = `-- name: CountActiveJobs :one
+SELECT COUNT(*)::int AS active_count
+FROM jobs
+WHERE status NOT IN ('done', 'failed', 'cancelled')
+`
+
+func (q *Queries) CountActiveJobs(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, countActiveJobs)
+	var active_count int32
+	err := row.Scan(&active_count)
+	return active_count, err
+}
+
 const createJob = `-- name: CreateJob :one
-INSERT INTO jobs (site_id, articles_count, requirements)
-VALUES ($1, $2, $3)
-RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at
+INSERT INTO jobs (
+    site_id,
+    articles_count,
+    requirements,
+    start_after,
+    require_approval,
+    custom_seeds,
+    preset_id,
+    llm_config,
+    idempotency_key
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
 `
 
 type CreateJobParams struct {
-	SiteID        int64       `json:"site_id"`
-	ArticlesCount int32       `json:"articles_count"`
-	Requirements  pgtype.Text `json:"requirements"`
+	SiteID          int64              `json:"site_id"`
+	ArticlesCount   int32              `json:"articles_count"`
+	Requirements    pgtype.Text        `json:"requirements"`
+	StartAfter      pgtype.Timestamptz `json:"start_after"`
+	RequireApproval bool               `json:"require_approval"`
+	CustomSeeds     []byte             `json:"custom_seeds"`
+	PresetID        pgtype.Int8        `json:"preset_id"`
+	LlmConfig       []byte             `json:"llm_config"`
+	IdempotencyKey  pgtype.Text        `json:"idempotency_key"`
 }
 
 func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, error) {
-	row := q.db.QueryRow(ctx, createJob, arg.SiteID, arg.ArticlesCount, arg.Requirements)
+	row := q.db.QueryRow(ctx, createJob,
+		arg.SiteID,
+		arg.ArticlesCount,
+		arg.Requirements,
+		arg.StartAfter,
+		arg.RequireApproval,
+		arg.CustomSeeds,
+		arg.PresetID,
+		arg.LlmConfig,
+		arg.IdempotencyKey,
+	)
 	var i Job
 	err := row.Scan(
 		&i.ID,
@@ -70,8 +188,32 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		&i.LockedUntil,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
 	)
 	return i, err
+}
+
+const extendJobLock = `-- name: ExtendJobLock :exec
+UPDATE jobs
+SET locked_until = $2,
+    updated_at = now()
+WHERE id = $1
+`
+
+type ExtendJobLockParams struct {
+	ID          int64              `json:"id"`
+	LockedUntil pgtype.Timestamptz `json:"locked_until"`
+}
+
+func (q *Queries) ExtendJobLock(ctx context.Context, arg ExtendJobLockParams) error {
+	_, err := q.db.Exec(ctx, extendJobLock, arg.ID, arg.LockedUntil)
+	return err
 }
 
 const failJobAttempt = `-- name: FailJobAttempt :exec
@@ -85,6 +227,7 @@ SET attempts = attempts + 1,
         ELSE status
     END
 WHERE id = $1
+  AND status <> 'cancelled'
 `
 
 type FailJobAttemptParams struct {
@@ -98,8 +241,28 @@ func (q *Queries) FailJobAttempt(ctx context.Context, arg FailJobAttemptParams) 
 	return err
 }
 
+const failJobImmediately = `-- name: FailJobImmediately :exec
+UPDATE jobs
+SET status = 'failed',
+    last_error = $2,
+    locked_until = NULL,
+    updated_at = now()
+WHERE id = $1
+  AND status <> 'cancelled'
+`
+
+type FailJobImmediatelyParams struct {
+	ID        int64       `json:"id"`
+	LastError pgtype.Text `json:"last_error"`
+}
+
+func (q *Queries) FailJobImmediately(ctx context.Context, arg FailJobImmediatelyParams) error {
+	_, err := q.db.Exec(ctx, failJobImmediately, arg.ID, arg.LastError)
+	return err
+}
+
 const getJob = `-- name: GetJob :one
-SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at FROM JOBS
+SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at FROM jobs
 WHERE id = $1
 `
 
@@ -117,6 +280,252 @@ func (q *Queries) GetJob(ctx context.Context, id int64) (Job, error) {
 		&i.LockedUntil,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
+const getJobByIdempotencyKey = `-- name: GetJobByIdempotencyKey :one
+SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at FROM jobs
+WHERE idempotency_key = $1
+`
+
+func (q *Queries) GetJobByIdempotencyKey(ctx context.Context, idempotencyKey pgtype.Text) (Job, error) {
+	row := q.db.QueryRow(ctx, getJobByIdempotencyKey, idempotencyKey)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
+const getJobStatus = `-- name: GetJobStatus :one
+SELECT status FROM jobs
+WHERE id = $1
+`
+
+func (q *Queries) GetJobStatus(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, getJobStatus, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const getSite = `-- name: GetSite :one
+SELECT id, host, url, crawled_at, created_at FROM sites
+WHERE id = $1
+`
+
+func (q *Queries) GetSite(ctx context.Context, id int64) (Site, error) {
+	row := q.db.QueryRow(ctx, getSite, id)
+	var i Site
+	err := row.Scan(
+		&i.ID,
+		&i.Host,
+		&i.Url,
+		&i.CrawledAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const hasActiveJobForSite = `-- name: HasActiveJobForSite :one
+SELECT EXISTS(
+    SELECT 1 FROM jobs
+    WHERE site_id = $1
+      AND status NOT IN ('done', 'failed', 'cancelled')
+) AS has_active
+`
+
+func (q *Queries) HasActiveJobForSite(ctx context.Context, siteID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasActiveJobForSite, siteID)
+	var has_active bool
+	err := row.Scan(&has_active)
+	return has_active, err
+}
+
+const listJobs = `-- name: ListJobs :many
+SELECT j.id, j.site_id, j.status, j.articles_count, j.requirements, j.attempts, j.last_error, j.locked_until, j.created_at, j.updated_at, j.start_after, j.require_approval, j.custom_seeds, j.preset_id, j.llm_config, j.idempotency_key, j.cancelled_at, s.host AS site_host, s.url AS site_url,
+       COALESCE((SELECT SUM(lc.cost_usd) FROM llm_calls lc WHERE lc.job_id = j.id), 0)::float8 AS total_cost_usd,
+       (SELECT COUNT(*)::int FROM articles a WHERE a.job_id = j.id AND a.status IN ('checked', 'published')) AS completed_articles
+FROM jobs j
+JOIN sites s ON s.id = j.site_id
+WHERE ($3::text IS NULL OR j.status = $3::text)
+ORDER BY j.created_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListJobsParams struct {
+	Limit  int32       `json:"limit"`
+	Offset int32       `json:"offset"`
+	Status pgtype.Text `json:"status"`
+}
+
+type ListJobsRow struct {
+	ID                int64              `json:"id"`
+	SiteID            int64              `json:"site_id"`
+	Status            string             `json:"status"`
+	ArticlesCount     int32              `json:"articles_count"`
+	Requirements      pgtype.Text        `json:"requirements"`
+	Attempts          int32              `json:"attempts"`
+	LastError         pgtype.Text        `json:"last_error"`
+	LockedUntil       pgtype.Timestamptz `json:"locked_until"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	StartAfter        pgtype.Timestamptz `json:"start_after"`
+	RequireApproval   bool               `json:"require_approval"`
+	CustomSeeds       []byte             `json:"custom_seeds"`
+	PresetID          pgtype.Int8        `json:"preset_id"`
+	LlmConfig         []byte             `json:"llm_config"`
+	IdempotencyKey    pgtype.Text        `json:"idempotency_key"`
+	CancelledAt       pgtype.Timestamptz `json:"cancelled_at"`
+	SiteHost          string             `json:"site_host"`
+	SiteUrl           string             `json:"site_url"`
+	TotalCostUsd      float64            `json:"total_cost_usd"`
+	CompletedArticles int32              `json:"completed_articles"`
+}
+
+func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]ListJobsRow, error) {
+	rows, err := q.db.Query(ctx, listJobs, arg.Limit, arg.Offset, arg.Status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJobsRow
+	for rows.Next() {
+		var i ListJobsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SiteID,
+			&i.Status,
+			&i.ArticlesCount,
+			&i.Requirements,
+			&i.Attempts,
+			&i.LastError,
+			&i.LockedUntil,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.StartAfter,
+			&i.RequireApproval,
+			&i.CustomSeeds,
+			&i.PresetID,
+			&i.LlmConfig,
+			&i.IdempotencyKey,
+			&i.CancelledAt,
+			&i.SiteHost,
+			&i.SiteUrl,
+			&i.TotalCostUsd,
+			&i.CompletedArticles,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markSiteCrawled = `-- name: MarkSiteCrawled :exec
+UPDATE sites
+SET crawled_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) MarkSiteCrawled(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markSiteCrawled, id)
+	return err
+}
+
+const releaseJobLock = `-- name: ReleaseJobLock :exec
+UPDATE jobs
+SET locked_until = NULL,
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) ReleaseJobLock(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, releaseJobLock, id)
+	return err
+}
+
+const resumeJobForGenerating = `-- name: ResumeJobForGenerating :exec
+UPDATE jobs
+SET status = 'generating',
+    locked_until = NULL,
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) ResumeJobForGenerating(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, resumeJobForGenerating, id)
+	return err
+}
+
+const retryJob = `-- name: RetryJob :one
+UPDATE jobs
+SET status = $2,
+    attempts = 0,
+    last_error = NULL,
+    cancelled_at = NULL,
+    locked_until = NULL,
+    start_after = now(),
+    updated_at = now()
+WHERE id = $1
+  AND status IN ('failed', 'cancelled')
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at, start_after, require_approval, custom_seeds, preset_id, llm_config, idempotency_key, cancelled_at
+`
+
+type RetryJobParams struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+}
+
+func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (Job, error) {
+	row := q.db.QueryRow(ctx, retryJob, arg.ID, arg.Status)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartAfter,
+		&i.RequireApproval,
+		&i.CustomSeeds,
+		&i.PresetID,
+		&i.LlmConfig,
+		&i.IdempotencyKey,
+		&i.CancelledAt,
 	)
 	return i, err
 }
@@ -124,10 +533,12 @@ func (q *Queries) GetJob(ctx context.Context, id int64) (Job, error) {
 const updateJobStatus = `-- name: UpdateJobStatus :exec
 UPDATE jobs
 SET status = $2,
+    attempts = 0,
     locked_until = NULL,
     last_error = NULL,
     updated_at = now()
 WHERE id = $1
+  AND status <> 'cancelled'
 `
 
 type UpdateJobStatusParams struct {

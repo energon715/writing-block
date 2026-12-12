@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-background: #170d21;
+  --color-foreground: #f8f4fc;
+  --color-card: #22162b;
+  --color-card-foreground: #f8f4fc;
+  --color-primary: #e54f6d;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #371949;
+  --color-secondary-foreground: #e9dff2;
+  --color-muted: #2b163c;
+  --color-muted-foreground: #bfaed0;
+  --color-accent: #451f55;
+  --color-accent-foreground: #ffffff;
+  --color-destructive: #e54f6d;
+  --color-border: rgba(191, 174, 208, 0.16);
+  --color-input: rgba(191, 174, 208, 0.22);
+  --color-ring: #e54f6d;
+  --color-gold: #f8c630;
+  --color-violet: #724e91;
+  --color-iris: #7e6bff;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  body {
+    background-color: #170d21;
+    color: #f8f4fc;
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+}
+
+/* OpenPencil Unblo Glass Cards */
+.glass-island {
+  background: rgba(34, 22, 43, 0.72);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(207, 192, 220, 0.14);
+  box-shadow:
+    0 18px 48px rgba(8, 3, 14, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.glass-popover {
+  background: rgba(30, 18, 40, 0.88);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(207, 192, 220, 0.2);
+  box-shadow:
+    0 24px 64px rgba(5, 2, 10, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.glass-field {
+  background: rgba(23, 13, 33, 0.78);
+  border: 1px solid rgba(199, 182, 214, 0.16);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.glass-field:focus-within,
+.glass-field:focus {
+  border-color: rgba(229, 79, 109, 0.65);
+  box-shadow: 0 0 0 3px rgba(229, 79, 109, 0.15);
+  outline: none;
+}
+
+/* Article Markdown typography */
+.article-prose h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ffffff;
+  margin-bottom: 1rem;
+}
+.article-prose h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #f8c630;
+  margin-top: 1.75rem;
+  margin-bottom: 0.75rem;
+}
+.article-prose h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #e9dff2;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+.article-prose p {
+  color: #ddd0e8;
+  line-height: 1.7;
+  margin-bottom: 0.95rem;
+  font-size: 0.94rem;
+}
+.article-prose ul,
+.article-prose ol {
+  margin-bottom: 1rem;
+  padding-left: 1.35rem;
+  color: #ddd0e8;
+  font-size: 0.94rem;
+  line-height: 1.65;
+}
+.article-prose ul {
+  list-style-type: disc;
+}
+.article-prose ol {
+  list-style-type: decimal;
+}
+.article-prose li {
+  margin-bottom: 0.35rem;
+}
+.article-prose strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(23, 13, 33, 0.4);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(114, 78, 145, 0.45);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(229, 79, 109, 0.55);
+}
