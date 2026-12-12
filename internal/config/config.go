@@ -9,9 +9,10 @@ import (
 )
 
 type Config struct {
-	Env  string `env:"APP_ENV" envDefault:"development"`
-	HTTP HTTPConfig
-	DB   DBConfig
+	Env    string `env:"APP_ENV" envDefault:"development"`
+	HTTP   HTTPConfig
+	DB     DBConfig
+	Worker Worker
 }
 
 type HTTPConfig struct {
@@ -23,6 +24,13 @@ type HTTPConfig struct {
 
 type DBConfig struct {
 	URL string `env:"DATABASE_URL,required"`
+}
+
+type Worker struct {
+	GoroutineNumber int           `env:"WORKER_CONCURRENCY" envDefault:"2"`
+	BaseCheckDelay  time.Duration `env:"WORKER_POLL_INTERVAL" envDefault:"2s"`
+	LockDuration    time.Duration `env:"WORKER_LOCK_DURATION" envDefault:"5m"`
+	MaxTries        int           `env:"WORKER_MAX_ATTEMPTS" envDefault:"3"`
 }
 
 func Load() (*Config, error) {

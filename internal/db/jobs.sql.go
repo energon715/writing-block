@@ -11,6 +11,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimJob = `-- name: ClaimJob :one
+UPDATE jobs
+SET locked_until = $1,
+    updated_at = now()
+WHERE id = (
+    SELECT id FROM jobs
+    WHERE status NOT IN ('done', 'failed')
+      AND (locked_until IS NULL OR locked_until < now())
+    ORDER BY created_at ASC
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at
+`
+
+func (q *Queries) ClaimJob(ctx context.Context, lockedUntil pgtype.Timestamptz) (Job, error) {
+	row := q.db.QueryRow(ctx, claimJob, lockedUntil)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.Status,
+		&i.ArticlesCount,
+		&i.Requirements,
+		&i.Attempts,
+		&i.LastError,
+		&i.LockedUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createJob = `-- name: CreateJob :one
 INSERT INTO jobs (site_id, articles_count, requirements)
 VALUES ($1, $2, $3)
@@ -41,6 +74,30 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 	return i, err
 }
 
+const failJobAttempt = `-- name: FailJobAttempt :exec
+UPDATE jobs
+SET attempts = attempts + 1,
+    last_error = $2::text,
+    locked_until = NULL,
+    updated_at = now(),
+    status = CASE
+        WHEN attempts + 1 >= $3::int THEN 'failed'
+        ELSE status
+    END
+WHERE id = $1
+`
+
+type FailJobAttemptParams struct {
+	ID          int64  `json:"id"`
+	LastError   string `json:"last_error"`
+	MaxAttempts int32  `json:"max_attempts"`
+}
+
+func (q *Queries) FailJobAttempt(ctx context.Context, arg FailJobAttemptParams) error {
+	_, err := q.db.Exec(ctx, failJobAttempt, arg.ID, arg.LastError, arg.MaxAttempts)
+	return err
+}
+
 const getJob = `-- name: GetJob :one
 SELECT id, site_id, status, articles_count, requirements, attempts, last_error, locked_until, created_at, updated_at FROM JOBS
 WHERE id = $1
@@ -62,6 +119,25 @@ func (q *Queries) GetJob(ctx context.Context, id int64) (Job, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateJobStatus = `-- name: UpdateJobStatus :exec
+UPDATE jobs
+SET status = $2,
+    locked_until = NULL,
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+`
+
+type UpdateJobStatusParams struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+}
+
+func (q *Queries) UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) error {
+	_, err := q.db.Exec(ctx, updateJobStatus, arg.ID, arg.Status)
+	return err
 }
 
 const upsertSite = `-- name: UpsertSite :one
