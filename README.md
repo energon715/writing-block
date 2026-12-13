@@ -91,6 +91,9 @@ go build -o bin/unblo-mcp ./cmd/mcp
 - **Tools:** `list_presets_and_contexts`, `add_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job` (`approve`/`cancel`/`retry`/`archive`/`unarchive`), `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`.
 - **Resources:** `unblo://stats`, `unblo://presets`, `unblo://contexts`.
 
+## Интеграция с n8n (автоматизация публикаций и расписание)
+В папке [`integrations/n8n/`](./integrations/n8n/README.md) лежит готовый шаблон воркфлоу `unblo-publish-pipeline.json` (импорт в 1 клик): приём статей из Unblo по Webhook (`Idempotency-Key`), фильтрация по `QC >= 7.5`, публикация в CMS / Telegram и автозапуск заданий по расписанию через `POST /api/v1/jobs`.
+
 ## Тесты
 ```bash
 go test -v ./...

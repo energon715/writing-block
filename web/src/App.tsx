@@ -27,9 +27,14 @@ interface UndoToastState {
 const PORTAL_ENTERED_KEY = "unblo_portal_entered"
 
 export default function App() {
-  const alreadyEntered =
+  const forcePortal =
     typeof window !== "undefined" &&
-    localStorage.getItem(PORTAL_ENTERED_KEY) === "1"
+    new URLSearchParams(window.location.search).get("portal") === "1"
+
+  const alreadyEntered =
+    !forcePortal &&
+    typeof window !== "undefined" &&
+    sessionStorage.getItem(PORTAL_ENTERED_KEY) === "1"
 
   const [showPortal, setShowPortal] = useState(!alreadyEntered)
   const [appRevealed, setAppRevealed] = useState(alreadyEntered)
@@ -121,14 +126,17 @@ export default function App() {
   }
 
   return (
-    <div className="relative min-h-screen bg-[#170D21] text-[#F8F4FC]">
+    <div className="relative min-h-screen bg-[#170D21] text-[#F8F4FC] lg:h-screen lg:overflow-hidden">
       <GlassFilter />
 
       {/* Fullscreen Dots Portal Entry -> Soft crossfade into Working Admin */}
       <PortalEntry
         visible={showPortal}
         onEnterComplete={() => {
-          localStorage.setItem(PORTAL_ENTERED_KEY, "1")
+          sessionStorage.setItem(PORTAL_ENTERED_KEY, "1")
+          if (window.location.search.includes("portal=1")) {
+            window.history.replaceState({}, "", window.location.pathname)
+          }
           setShowPortal(false)
           setAppRevealed(true)
         }}
@@ -138,7 +146,7 @@ export default function App() {
       <div
         aria-hidden={!appRevealed}
         className={cn(
-          "relative min-h-screen will-change-[opacity,transform] transition-[opacity,transform] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "relative flex min-h-screen flex-col will-change-[opacity,transform] transition-[opacity,transform] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] lg:h-screen lg:overflow-hidden",
           appRevealed
             ? "translate-y-0 scale-100 opacity-100"
             : "pointer-events-none translate-y-2 scale-[0.985] opacity-0"
@@ -149,6 +157,11 @@ export default function App() {
         <Topbar
           activeTab={activeTab}
           onTabChange={setActiveTab}
+          onOpenPortal={() => {
+            sessionStorage.removeItem(PORTAL_ENTERED_KEY)
+            setAppRevealed(false)
+            setShowPortal(true)
+          }}
           onArchiveCompleted={handleArchiveCompleted}
           apiOnline={apiOnline}
           stats={stats}
@@ -159,7 +172,7 @@ export default function App() {
           }}
         />
 
-        <main>
+        <main className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
           {activeTab === "launch" && (
             <LaunchView
               stats={stats}

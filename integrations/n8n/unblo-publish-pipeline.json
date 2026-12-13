@@ -1,0 +1,283 @@
+{
+  "name": "Unblo SEO Pipeline — Auto-Launch & QC Distribution",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Сценарий A: Приём готовых статей из Unblo (Webhook)\n1. Укажите в Unblo `WEBHOOK_URL=http://localhost:5678/webhook/unblo-article`.\n2. При завершении QC Unblo отправит `ArticlePayload` + заголовок `Idempotency-Key`.\n3. Статьи с `QC >= 7.5` уходят в CMS и Telegram-канал, ниже — на ревью редактору.",
+        "height": 150,
+        "width": 540,
+        "color": 6
+      },
+      "id": "sticky-a",
+      "name": "Note: Webhook Flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 80]
+    },
+    {
+      "parameters": {
+        "content": "## Сценарий B: Регулярный автозапуск Unblo по расписанию\nКаждый понедельник в 09:00 запускает генерацию 3 новых SEO-статей через `POST /api/v1/jobs` с защитой `Idempotency-Key`.",
+        "height": 120,
+        "width": 460,
+        "color": 4
+      },
+      "id": "sticky-b",
+      "name": "Note: Schedule Flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 560]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "unblo-article",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "unblo-webhook",
+      "name": "Unblo Article Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 300],
+      "webhookId": "unblo-article-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst headers = $input.first().json.headers || {};\n\nconst qc = body.qc_report || {};\nconst judge = qc.judge || {};\nconst prog = qc.programmatic || {};\nconst brief = body.brief || {};\n\nconst score = typeof judge.score === 'number' ? judge.score : 0;\nconst words = prog.word_count || 0;\nconst mainKeyword = brief.main_keyword || '';\n\nreturn [\n  {\n    json: {\n      idempotency_key: headers['idempotency-key'] || `unblo-${body.id}`,\n      article_id: body.id,\n      job_id: body.job_id,\n      site_url: body.site_url,\n      title: body.title,\n      meta_title: body.meta_title,\n      meta_description: body.meta_description,\n      markdown_body: body.body,\n      main_keyword: mainKeyword,\n      qc_score: score,\n      qc_passed: Boolean(judge.passed),\n      qc_summary: judge.summary || 'Без комментария судьи',\n      word_count: words,\n      telegram_post: [\n        `✨ Новая SEO-статья готова (QC ${score.toFixed(1)}/10)`,\n        ``,\n        `📌 ${body.title}`,\n        `🔑 Ключ: ${mainKeyword || '—'} · ${words} слов`,\n        `🌐 Сайт: ${body.site_url}`,\n        ``,\n        body.meta_description || ''\n      ].join('\\n'),\n      editor_alert: [\n        `⚠️ Требуется проверка редактора (QC ${score.toFixed(1)}/10)`,\n        `Статья #${body.id}: ${body.title}`,\n        `Комментарий QC-судьи: ${judge.summary || 'Нет деталей'}`\n      ].join('\\n')\n    }\n  }\n];"
+      },
+      "id": "parse-qc",
+      "name": "Parse QC & Format Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "qc-score-check",
+              "leftValue": "={{ $json.qc_score }}",
+              "rightValue": 7.5,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "qc-gate",
+      "name": "QC >= 7.5?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://your-cms.example.com/wp-json/wp/v2/posts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": {{ JSON.stringify($json.title) }},\n  \"content\": {{ JSON.stringify($json.markdown_body) }},\n  \"excerpt\": {{ JSON.stringify($json.meta_description) }},\n  \"status\": \"draft\"\n}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "cms-publish",
+      "name": "Publish Draft to CMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 200],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.telegram_post }}",
+        "additionalFields": {}
+      },
+      "id": "tg-channel",
+      "name": "Notify Telegram (Published)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [940, 340],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_EDITOR_CHAT_ID",
+        "text": "={{ $json.editor_alert }}",
+        "additionalFields": {}
+      },
+      "id": "tg-editor",
+      "name": "Alert Editor (Low QC)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [940, 480],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"ok\": true,\n  \"article_id\": {{ $('Parse QC & Format Summary').item.json.article_id }},\n  \"qc_score\": {{ $('Parse QC & Format Summary').item.json.qc_score }}\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-ok",
+      "name": "Respond 200 OK to Unblo",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 340]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [1],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "weekly-schedule",
+      "name": "Weekly SEO Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [180, 720]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8080/api/v1/jobs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "=n8n-weekly-{{ $now.format('yyyy-MM-dd') }}"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.UNBLO_API_KEY || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"url\": \"https://example.com\",\n  \"articles_count\": 3,\n  \"require_approval\": false,\n  \"delay_seconds\": 0\n}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "launch-job",
+      "name": "Launch Unblo SEO Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 720]
+    }
+  ],
+  "connections": {
+    "Unblo Article Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse QC & Format Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse QC & Format Summary": {
+      "main": [
+        [
+          {
+            "node": "QC >= 7.5?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QC >= 7.5?": {
+      "main": [
+        [
+          {
+            "node": "Publish Draft to CMS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Telegram (Published)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond 200 OK to Unblo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Editor (Low QC)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond 200 OK to Unblo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly SEO Schedule": {
+      "main": [
+        [
+          {
+            "node": "Launch Unblo SEO Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "unblo"
+    },
+    {
+      "name": "seo"
+    }
+  ]
+}

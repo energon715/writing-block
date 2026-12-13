@@ -24,6 +24,7 @@ import {
   LLMCallItem,
 } from "@/lib/api"
 import { LiquidButton } from "@/components/ui/button"
+import { GLOSSARY, InfoLabel, InfoTooltip } from "@/components/ui/info-tooltip"
 import { StatusBadge, isActiveStatus, jobStepIndex } from "@/components/UnbloBrand"
 import { cn } from "@/lib/utils"
 
@@ -38,12 +39,55 @@ interface CoreViewProps {
 }
 
 const PIPELINE_STEPS = [
-  { idx: 1, label: "1. Парсинг" },
-  { idx: 2, label: "2. Вордстат" },
-  { idx: 3, label: "3. Кластеры" },
-  { idx: 4, label: "4. Генерация" },
-  { idx: 5, label: "5. Готово" },
+  {
+    idx: 1,
+    label: "1. Парсинг",
+    badge: "Crawler",
+    desc: "Обход robots.txt, sitemap.xml и HTML-страниц сайта (с защитой от SSRF). Извлекает структуру и темы, которые уже есть на сайте.",
+  },
+  {
+    idx: 2,
+    label: "2. Вордстат",
+    badge: "Wordstat API v2",
+    desc: "Из затравок (seeds) собираются реальные поисковые запросы и частотность показов в Яндекс.Вордстате с кэшированием в Postgres.",
+  },
+  {
+    idx: 3,
+    label: "3. Кластеры",
+    badge: "pgvector",
+    desc: "Ключи группируются по эмбеддингам, ранжируются по Score и очищаются от дублей против существующих страниц сайта.",
+  },
+  {
+    idx: 4,
+    label: "4. Генерация",
+    badge: "LLM + QC",
+    desc: "По каждому кластеру создаётся ТЗ-бриф, пишется SEO-статья и проводится 2-ступенчатый QC (goldmark + LLM-судья).",
+  },
+  {
+    idx: 5,
+    label: "5. Готово",
+    badge: "Export / Webhook",
+    desc: "Статьи сохранены со снапшотами версий, доступны в «Статье и QC», в «Журнале», для выгрузки ZIP и по Webhook.",
+  },
 ]
+
+const FREQ_INFO: Record<string, { label: string; title: string; desc: string }> = {
+  high: {
+    label: "ВЧ",
+    title: "Высокочастотный запрос (ВЧ)",
+    desc: "Большой объём показов в Вордстате, высокая конкуренция. Обычно служит зонтичной темой кластера.",
+  },
+  mid: {
+    label: "СЧ",
+    title: "Среднечастотный запрос (СЧ)",
+    desc: "Оптимальный баланс трафика и конкуренции — основная опора для SEO-статей.",
+  },
+  low: {
+    label: "НЧ",
+    title: "Низкочастотный запрос (НЧ)",
+    desc: "Точный «длинный хвост» с конкретным вопросом пользователя. Легче выходит в топ и хорошо конвертирует.",
+  },
+}
 
 export function CoreView({
   jobs,
@@ -193,9 +237,9 @@ export function CoreView({
   const stepIdx = job ? jobStepIndex(job.status) : 0
 
   return (
-    <div className="mx-auto w-full max-w-[1392px] space-y-5 px-4 pb-16 pt-5">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-3 lg:h-full lg:overflow-hidden">
       {/* Horizontal Active Job Selector Strip */}
-      <div className="glass-island flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5">
+      <div className="glass-island flex shrink-0 items-center justify-between gap-3 rounded-2xl px-4 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
           <span className="shrink-0 font-mono text-[11px] font-semibold text-[#BFAED0]">
             Актуальные ({jobs.length}):
@@ -211,7 +255,7 @@ export function CoreView({
                 type="button"
                 onClick={() => onSelectJob(j.id)}
                 className={cn(
-                  "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition",
+                  "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-1 text-xs transition",
                   j.id === currentID
                     ? "border-[#F8C630]/55 bg-[#451F55] text-white"
                     : "border-white/10 bg-[#180E22]/75 text-[#C7B6D6] hover:border-white/25 hover:text-white"
@@ -227,10 +271,17 @@ export function CoreView({
 
         <div className="flex shrink-0 items-center gap-2">
           {jobs.some((j) => !isActiveStatus(j.status)) && (
-            <LiquidButton size="sm" variant="ghost" onClick={onArchiveCompleted}>
-              <Archive className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Очистить завершённые</span>
-            </LiquidButton>
+            <InfoTooltip
+              title={GLOSSARY.archive.title}
+              badge={GLOSSARY.archive.badge}
+              description={GLOSSARY.archive.description}
+              side="bottom"
+            >
+              <LiquidButton size="sm" variant="ghost" onClick={onArchiveCompleted}>
+                <Archive className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Очистить завершённые</span>
+              </LiquidButton>
+            </InfoTooltip>
           )}
           <LiquidButton size="sm" variant="outline" onClick={onOpenJournal}>
             <span>Журнал →</span>
@@ -239,30 +290,30 @@ export function CoreView({
       </div>
 
       {!job ? (
-        <div className="glass-island rounded-3xl p-12 text-center text-sm text-[#BFAED0]">
+        <div className="glass-island flex flex-1 items-center justify-center rounded-3xl p-12 text-center text-sm text-[#BFAED0]">
           Выберите задание из списка выше или запустите новое.
         </div>
       ) : (
         <>
-          {/* PIPELINE HEADER ISLAND (OpenPencil 02 — Семантическое ядро) */}
-          <section className="glass-island rounded-3xl p-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-xl font-bold text-white">
+          {/* PIPELINE HEADER ISLAND */}
+          <section className="glass-island shrink-0 rounded-2xl p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-lg font-bold text-white">
                   {activeSummary?.site_host || `Site #${job.site_id}`}
                 </h2>
-                <span className="rounded-lg bg-[#180E22] px-2.5 py-1 font-mono text-xs text-[#C7B6D6]">
+                <span className="rounded-lg bg-[#180E22] px-2 py-0.5 font-mono text-xs text-[#C7B6D6]">
                   #job-{job.id}
                 </span>
                 <StatusBadge status={job.status} />
                 {actionMsg && (
-                  <span className="rounded-full bg-[#F8C630]/20 px-3 py-1 text-xs text-[#F8C630]">
+                  <span className="rounded-full bg-[#F8C630]/20 px-3 py-0.5 text-xs text-[#F8C630]">
                     {actionMsg}
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="mr-1 font-mono text-xs text-[#C7B6D6]">
                   {keywords.length} ключей · {clusters.length} кластеров ·{" "}
                   <strong className="text-[#F8C630]">
@@ -312,35 +363,43 @@ export function CoreView({
               </div>
             </div>
 
-            {/* 5-Step Progress Strip */}
-            <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {/* 5-Step Progress Strip with hover explanations */}
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
               {PIPELINE_STEPS.map((st) => {
                 const done = stepIdx > st.idx || job.status === "done"
                 const current = stepIdx === st.idx && isActiveStatus(job.status)
                 return (
-                  <div
+                  <InfoTooltip
                     key={st.idx}
-                    className={cn(
-                      "flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-medium transition",
-                      current
-                        ? "border-[#F8C630]/60 bg-[#724E91]/45 text-white shadow-[0_0_18px_rgba(114,78,145,0.4)]"
-                        : done
-                          ? "border-white/15 bg-[#2B163C]/80 text-[#E9DFF2]"
-                          : "border-white/8 bg-[#180E22]/65 text-[#8E7AA3]"
-                    )}
+                    title={st.label}
+                    badge={st.badge}
+                    description={st.desc}
+                    side="bottom"
+                    className="w-full"
                   >
-                    <span>{st.label}</span>
-                    <span className="font-mono text-[10px]">
-                      {current ? "live" : done ? "ok" : "—"}
-                    </span>
-                  </div>
+                    <div
+                      className={cn(
+                        "flex w-full cursor-help items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium transition",
+                        current
+                          ? "border-[#F8C630]/60 bg-[#724E91]/45 text-white shadow-[0_0_18px_rgba(114,78,145,0.4)]"
+                          : done
+                            ? "border-white/15 bg-[#2B163C]/80 text-[#E9DFF2]"
+                            : "border-white/8 bg-[#180E22]/65 text-[#8E7AA3]"
+                      )}
+                    >
+                      <span>{st.label}</span>
+                      <span className="font-mono text-[10px]">
+                        {current ? "live" : done ? "ok" : "—"}
+                      </span>
+                    </div>
+                  </InfoTooltip>
                 )
               })}
             </div>
 
             {/* Error Alert */}
             {job.last_error && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#E54F6D]/45 bg-[#E54F6D]/12 px-4 py-3 text-xs text-[#FFB3C1]">
+              <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-[#E54F6D]/45 bg-[#E54F6D]/12 px-3.5 py-2 text-xs text-[#FFB3C1]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#E54F6D]" />
                 <span>{job.last_error}</span>
               </div>
@@ -348,7 +407,7 @@ export function CoreView({
 
             {/* Awaiting Approval Banner */}
             {job.status === "awaiting_approval" && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F8C630]/45 bg-[#F8C630]/10 px-4 py-3">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F8C630]/45 bg-[#F8C630]/10 px-3.5 py-2">
                 <div className="text-xs text-[#FFF3C4]">
                   <strong>Темы готовы к проверке.</strong> Отметьте нужные кластеры слева и
                   подтвердите запуск генерации ({approvedIDs.length} из {articles.length}).
@@ -366,12 +425,17 @@ export function CoreView({
             )}
           </section>
 
-          {/* CORE SPLIT VIEW (Left: Clusters & Articles, Right: Wordstat / Events / LLM Calls) */}
-          <section className="grid gap-5 lg:grid-cols-12">
+          {/* CORE SPLIT VIEW (fills remaining viewport height with internal scroll) */}
+          <section className="grid min-h-0 flex-1 gap-4 lg:grid-cols-12">
             {/* Left: Clusters & Planned Articles */}
-            <div className="glass-island flex flex-col rounded-3xl p-5 lg:col-span-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white">Кластеры тем и статьи</h3>
+            <div className="glass-island flex min-h-0 flex-col rounded-2xl p-4 lg:col-span-4">
+              <div className="mb-2.5 flex shrink-0 items-center justify-between">
+                <InfoLabel
+                  label={<span className="text-sm font-bold text-white">Кластеры тем и статьи</span>}
+                  title="Кластеры семантического ядра"
+                  badge="pgvector"
+                  description="Группы близких по смыслу запросов из Вордстата. Нажмите на карточку, чтобы отфильтровать таблицу ключей справа."
+                />
                 <button
                   type="button"
                   onClick={() => setSelectedClusterID(null)}
@@ -381,7 +445,7 @@ export function CoreView({
                 </button>
               </div>
 
-              <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
                 {articles.length === 0 && clusters.length === 0 ? (
                   <div className="rounded-2xl border border-white/10 bg-[#180E22]/60 p-6 text-center text-xs text-[#BFAED0]">
                     Кластеры появятся после этапа планирования.
@@ -397,14 +461,14 @@ export function CoreView({
                         key={art.id}
                         onClick={() => setSelectedClusterID(art.cluster_id)}
                         className={cn(
-                          "cursor-pointer rounded-2xl border p-3.5 transition-all",
+                          "cursor-pointer rounded-2xl border p-3 transition-all",
                           isSelected
                             ? "border-[#F8C630]/60 bg-[#2E153E]/90"
                             : "border-white/10 bg-[#180E22]/75 hover:border-white/25"
                         )}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-start gap-2 min-w-0">
+                          <div className="flex min-w-0 items-start gap-2">
                             {job.status === "awaiting_approval" && (
                               <input
                                 type="checkbox"
@@ -426,14 +490,26 @@ export function CoreView({
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-[#BFAED0]">
                                 {cl?.intent && (
-                                  <span className="rounded bg-[#371949] px-1.5 py-0.5 text-[#E9DFF2]">
-                                    {cl.intent}
-                                  </span>
+                                  <InfoTooltip
+                                    title={GLOSSARY.intent.title}
+                                    badge={cl.intent}
+                                    description={GLOSSARY.intent.description}
+                                  >
+                                    <span className="cursor-help rounded bg-[#371949] px-1.5 py-0.5 text-[#E9DFF2]">
+                                      {cl.intent}
+                                    </span>
+                                  </InfoTooltip>
                                 )}
                                 {cl && (
-                                  <span className="text-[#F8C630]">
-                                    score {cl.score.toFixed(2)}
-                                  </span>
+                                  <InfoTooltip
+                                    title={GLOSSARY.score.title}
+                                    badge={cl.score.toFixed(2)}
+                                    description={GLOSSARY.score.description}
+                                  >
+                                    <span className="cursor-help text-[#F8C630]">
+                                      score {cl.score.toFixed(2)}
+                                    </span>
+                                  </InfoTooltip>
                                 )}
                               </div>
                             </div>
@@ -441,7 +517,7 @@ export function CoreView({
                           <StatusBadge status={art.status} />
                         </div>
 
-                        <div className="mt-3 flex items-center justify-between border-t border-white/8 pt-2">
+                        <div className="mt-2.5 flex items-center justify-between border-t border-white/8 pt-2">
                           <span className="font-mono text-[10px] text-[#BFAED0]">
                             article #{art.id} · попыток: {art.attempts}
                           </span>
@@ -465,8 +541,8 @@ export function CoreView({
             </div>
 
             {/* Right: Wordstat Keywords / Audit Events / LLM Calls */}
-            <div className="glass-island flex flex-col rounded-3xl p-5 lg:col-span-8">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="glass-island flex min-h-0 flex-col rounded-2xl p-4 lg:col-span-8">
+              <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex rounded-xl bg-[#180E22]/85 p-1">
                   {[
                     { id: "keywords", label: `Ключи Wordstat (${filteredKeywords.length})`, icon: Hash },
@@ -496,15 +572,60 @@ export function CoreView({
 
               {/* Tab 1: Keywords Table */}
               {rightTab === "keywords" && (
-                <div className="max-h-[520px] overflow-auto rounded-2xl border border-white/10 bg-[#180E22]/70">
+                <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-white/10 bg-[#180E22]/70">
                   <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
+                    <thead className="sticky top-0 z-10 bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
                       <tr>
-                        <th className="px-4 py-2.5">Запрос (Wordstat)</th>
-                        <th className="px-3 py-2.5 text-right">Показы</th>
-                        <th className="px-3 py-2.5 text-center">Группа</th>
-                        <th className="px-3 py-2.5 text-right">Score</th>
-                        <th className="px-3 py-2.5 text-right">Роль</th>
+                        <th className="px-4 py-2.5">
+                          <InfoLabel
+                            label="Запрос (Wordstat)"
+                            title={GLOSSARY.wordstat.title}
+                            badge={GLOSSARY.wordstat.badge}
+                            description={GLOSSARY.wordstat.description}
+                            side="bottom"
+                            showIcon={false}
+                          />
+                        </th>
+                        <th className="px-3 py-2.5 text-right">
+                          <InfoLabel
+                            label="Показы"
+                            title="Частотность в месяц"
+                            badge="Wordstat"
+                            description="Количество показов поискового запроса в Яндексе за последний месяц по выбранному региону."
+                            side="bottom"
+                            showIcon={false}
+                          />
+                        </th>
+                        <th className="px-3 py-2.5 text-center">
+                          <InfoLabel
+                            label="Группа"
+                            title={GLOSSARY.freqGroup.title}
+                            badge={GLOSSARY.freqGroup.badge}
+                            description={GLOSSARY.freqGroup.description}
+                            side="bottom"
+                            showIcon={false}
+                          />
+                        </th>
+                        <th className="px-3 py-2.5 text-right">
+                          <InfoLabel
+                            label="Score"
+                            title={GLOSSARY.score.title}
+                            badge={GLOSSARY.score.badge}
+                            description={GLOSSARY.score.description}
+                            side="bottom"
+                            showIcon={false}
+                          />
+                        </th>
+                        <th className="px-3 py-2.5 text-right">
+                          <InfoLabel
+                            label="Роль"
+                            title="Роль ключа в статье"
+                            badge="SEO"
+                            description="«главный» — основной ключ для H1/Title; «доп.» — LSI и подзаголовки H2; «исключён» — отфильтрованный дубль или мусор."
+                            side="bottom"
+                            showIcon={false}
+                          />
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/6">
@@ -515,43 +636,48 @@ export function CoreView({
                           </td>
                         </tr>
                       ) : (
-                        filteredKeywords.map((kw) => (
-                          <tr key={kw.id} className="hover:bg-white/[0.03]">
-                            <td className="px-4 py-2.5 font-medium text-[#F8F4FC]">
-                              {kw.phrase}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-[#E9DFF2]">
-                              {kw.shows.toLocaleString("ru-RU")}
-                            </td>
-                            <td className="px-3 py-2.5 text-center font-mono text-[11px]">
-                              <span className="rounded bg-white/8 px-2 py-0.5 text-[#C7B6D6]">
-                                {kw.freq_group === "high"
-                                  ? "ВЧ"
-                                  : kw.freq_group === "mid"
-                                    ? "СЧ"
-                                    : "НЧ"}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-[#F8C630]">
-                              {kw.score.toFixed(2)}
-                            </td>
-                            <td className="px-3 py-2.5 text-right">
-                              {kw.is_main ? (
-                                <span className="rounded-full bg-[#F8C630]/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#F8C630]">
-                                  главный
-                                </span>
-                              ) : kw.is_excluded ? (
-                                <span className="rounded-full bg-[#E54F6D]/20 px-2.5 py-0.5 font-mono text-[10px] text-[#FF9DB0]">
-                                  исключён
-                                </span>
-                              ) : (
-                                <span className="rounded-full bg-[#724E91]/30 px-2.5 py-0.5 font-mono text-[10px] text-[#E9DFF2]">
-                                  доп.
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))
+                        filteredKeywords.map((kw) => {
+                          const freq = FREQ_INFO[kw.freq_group ?? "low"] || FREQ_INFO.low
+                          return (
+                            <tr key={kw.id} className="hover:bg-white/[0.03]">
+                              <td className="px-4 py-2 font-medium text-[#F8F4FC]">
+                                {kw.phrase}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-[#E9DFF2]">
+                                {kw.shows.toLocaleString("ru-RU")}
+                              </td>
+                              <td className="px-3 py-2 text-center font-mono text-[11px]">
+                                <InfoTooltip
+                                  title={freq.title}
+                                  badge={freq.label}
+                                  description={freq.desc}
+                                >
+                                  <span className="cursor-help rounded bg-white/8 px-2 py-0.5 text-[#C7B6D6]">
+                                    {freq.label}
+                                  </span>
+                                </InfoTooltip>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-[#F8C630]">
+                                {kw.score.toFixed(2)}
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                {kw.is_main ? (
+                                  <span className="rounded-full bg-[#F8C630]/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#F8C630]">
+                                    главный
+                                  </span>
+                                ) : kw.is_excluded ? (
+                                  <span className="rounded-full bg-[#E54F6D]/20 px-2.5 py-0.5 font-mono text-[10px] text-[#FF9DB0]">
+                                    исключён
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full bg-[#724E91]/30 px-2.5 py-0.5 font-mono text-[10px] text-[#E9DFF2]">
+                                    доп.
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })
                       )}
                     </tbody>
                   </table>
@@ -560,7 +686,7 @@ export function CoreView({
 
               {/* Tab 2: Audit Timeline Events */}
               {rightTab === "events" && (
-                <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
+                <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
                   {events.length === 0 ? (
                     <div className="rounded-2xl border border-white/10 bg-[#180E22]/60 p-8 text-center text-xs text-[#8E7AA3]">
                       Событий пока нет.
@@ -569,7 +695,7 @@ export function CoreView({
                     events.map((ev) => (
                       <div
                         key={ev.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-white/8 bg-[#180E22]/75 px-4 py-3 text-xs"
+                        className="flex items-start justify-between gap-3 rounded-xl border border-white/8 bg-[#180E22]/75 px-4 py-2.5 text-xs"
                       >
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
@@ -595,9 +721,9 @@ export function CoreView({
 
               {/* Tab 3: LLM Calls Log */}
               {rightTab === "llm" && (
-                <div className="max-h-[520px] overflow-auto rounded-2xl border border-white/10 bg-[#180E22]/70">
+                <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-white/10 bg-[#180E22]/70">
                   <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
+                    <thead className="sticky top-0 z-10 bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
                       <tr>
                         <th className="px-3 py-2.5">Шаг</th>
                         <th className="px-3 py-2.5">Модель</th>
@@ -609,17 +735,17 @@ export function CoreView({
                     <tbody className="divide-y divide-white/6 font-mono text-[11px]">
                       {llmCalls.map((c) => (
                         <tr key={c.id} className="hover:bg-white/[0.03]">
-                          <td className="px-3 py-2.5 text-[#E9DFF2]">{c.step}</td>
-                          <td className="px-3 py-2.5 text-[#C7B6D6]">
+                          <td className="px-3 py-2 text-[#E9DFF2]">{c.step}</td>
+                          <td className="px-3 py-2 text-[#C7B6D6]">
                             {c.provider} / {c.model}
                           </td>
-                          <td className="px-3 py-2.5 text-right text-[#E9DFF2]">
+                          <td className="px-3 py-2 text-right text-[#E9DFF2]">
                             {c.prompt_tokens} / {c.completion_tokens}
                           </td>
-                          <td className="px-3 py-2.5 text-right text-[#BFAED0]">
+                          <td className="px-3 py-2 text-right text-[#BFAED0]">
                             {(c.duration_ms / 1000).toFixed(1)}s
                           </td>
-                          <td className="px-3 py-2.5 text-right text-[#F8C630]">
+                          <td className="px-3 py-2 text-right text-[#F8C630]">
                             ${c.cost_usd.toFixed(5)}
                           </td>
                         </tr>

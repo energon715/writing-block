@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils"
+import { InfoTooltip, STATUS_DESCRIPTIONS } from "@/components/ui/info-tooltip"
 
 export function UnbloMark({ size = 56, className }: { size?: number; className?: string }) {
   return (
@@ -62,15 +63,29 @@ export function StatusBadge({ status }: { status: string }) {
     cancelled: { label: "отменено", cls: "bg-white/10 text-[#C7B6D6] border-white/20" },
   }
   const s = styles[status] || { label: status, cls: "bg-white/10 text-[#E9DFF2] border-white/20" }
-  return (
+  const desc = STATUS_DESCRIPTIONS[status]
+  const badgeEl = (
     <span
       className={cn(
         "inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tracking-tight",
+        desc && "cursor-help",
         s.cls
       )}
     >
       {s.label}
     </span>
+  )
+
+  if (!desc) return badgeEl
+  return (
+    <InfoTooltip
+      title={desc.title}
+      description={desc.description}
+      badge={status}
+      side="top"
+    >
+      {badgeEl}
+    </InfoTooltip>
   )
 }
 

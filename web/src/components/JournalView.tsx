@@ -13,6 +13,7 @@ import {
 import { api, JobSummary, JournalArticleItem } from "@/lib/api"
 import { LiquidButton } from "@/components/ui/button"
 import { GlassSelect } from "@/components/ui/glass-controls"
+import { GLOSSARY, InfoLabel, InfoTooltip } from "@/components/ui/info-tooltip"
 import { StatusBadge, isActiveStatus } from "@/components/UnbloBrand"
 import { cn } from "@/lib/utils"
 
@@ -161,16 +162,16 @@ export function JournalView({
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <div className="mx-auto w-full max-w-[1392px] space-y-5 px-4 pb-16 pt-5">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-3 lg:h-full lg:overflow-hidden">
       {/* Header + Controls Island */}
-      <section className="glass-island rounded-3xl p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <section className="glass-island shrink-0 rounded-2xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#F8C630]/35 bg-[#F8C630]/15 text-[#F8C630]">
-              <FolderArchive className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F8C630]/35 bg-[#F8C630]/15 text-[#F8C630]">
+              <FolderArchive className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">Журнал и архив</h2>
+              <h2 className="text-base font-bold text-white">Журнал и архив</h2>
               <p className="text-xs text-[#BFAED0]">
                 Полная история всех статей и заданий с поиском и пагинацией — актуальный
                 список можно чистить без потери данных
@@ -178,29 +179,36 @@ export function JournalView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {notice && (
               <span className="rounded-full border border-[#F8C630]/35 bg-[#F8C630]/15 px-3 py-1 text-xs text-[#F8C630]">
                 {notice}
               </span>
             )}
-            <LiquidButton
-              size="sm"
-              variant={confirmClear ? "gold" : "outline"}
-              onClick={handleArchiveCompleted}
+            <InfoTooltip
+              title={GLOSSARY.archive.title}
+              badge={GLOSSARY.archive.badge}
+              description={GLOSSARY.archive.description}
+              side="bottom"
             >
-              <Archive className="h-3.5 w-3.5" />
-              <span>
-                {confirmClear
-                  ? "Точно перенести завершённые в архив?"
-                  : "Очистить актуальный список"}
-              </span>
-            </LiquidButton>
+              <LiquidButton
+                size="sm"
+                variant={confirmClear ? "gold" : "outline"}
+                onClick={handleArchiveCompleted}
+              >
+                <Archive className="h-3.5 w-3.5" />
+                <span>
+                  {confirmClear
+                    ? "Точно перенести завершённые в архив?"
+                    : "Очистить актуальный список"}
+                </span>
+              </LiquidButton>
+            </InfoTooltip>
           </div>
         </div>
 
         {/* Section Switch + Search + Filters */}
-        <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mt-3.5 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="inline-flex rounded-xl bg-[#180E22]/85 p-1">
             <button
               type="button"
@@ -210,7 +218,7 @@ export function JournalView({
                 setPage(0)
               }}
               className={cn(
-                "inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-1.5 text-xs font-medium transition",
+                "inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition",
                 section === "articles"
                   ? "bg-[#724E91] text-white"
                   : "text-[#BFAED0] hover:text-white"
@@ -227,7 +235,7 @@ export function JournalView({
                 setPage(0)
               }}
               className={cn(
-                "inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-1.5 text-xs font-medium transition",
+                "inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition",
                 section === "jobs"
                   ? "bg-[#724E91] text-white"
                   : "text-[#BFAED0] hover:text-white"
@@ -238,8 +246,8 @@ export function JournalView({
             </button>
           </div>
 
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2.5">
-            <div className="glass-field flex h-10 min-w-[220px] flex-1 items-center gap-2 rounded-xl px-3.5 lg:max-w-[340px]">
+          <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+            <div className="glass-field flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-xl px-3 lg:max-w-[340px]">
               <Search className="h-3.5 w-3.5 shrink-0 text-[#BFAED0]" />
               <input
                 type="text"
@@ -260,7 +268,8 @@ export function JournalView({
                 setStatusFilter(v)
                 setPage(0)
               }}
-              className="w-[170px]"
+              compact
+              className="w-[165px]"
               options={
                 section === "articles"
                   ? [
@@ -287,8 +296,9 @@ export function JournalView({
                 setArchiveFilter(v as "all" | "active" | "archived")
                 setPage(0)
               }}
+              compact
               align="right"
-              className="w-[165px]"
+              className="w-[155px]"
               options={[
                 { value: "all", label: "Все записи", dotColor: "#7E6BFF" },
                 { value: "active", label: "Актуальные", dotColor: "#F8C630" },
@@ -299,9 +309,9 @@ export function JournalView({
         </div>
       </section>
 
-      {/* Main Paginated Table */}
-      <section className="glass-island overflow-hidden rounded-3xl p-5">
-        <div className="mb-3 flex items-center justify-between px-1 text-xs text-[#BFAED0]">
+      {/* Main Paginated Table (fills remaining viewport height with sticky header) */}
+      <section className="glass-island flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl p-4">
+        <div className="mb-2.5 flex shrink-0 items-center justify-between px-1 text-xs text-[#BFAED0]">
           <span className="font-mono">
             Найдено: <strong className="text-white">{total}</strong>{" "}
             {section === "articles" ? "статей" : "заданий"}
@@ -310,17 +320,26 @@ export function JournalView({
         </div>
 
         {section === "articles" ? (
-          <div className="overflow-x-auto rounded-2xl border border-white/10 bg-[#180E22]/75">
+          <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-white/10 bg-[#180E22]/75">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
+              <thead className="sticky top-0 z-10 bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
                 <tr>
-                  <th className="px-4 py-3">Статья / Тема</th>
-                  <th className="px-3 py-3">Сайт</th>
-                  <th className="px-3 py-3 text-center">QC</th>
-                  <th className="px-3 py-3 text-right">Слова</th>
-                  <th className="px-3 py-3 text-center">Статус</th>
-                  <th className="px-3 py-3 text-right">Дата</th>
-                  <th className="px-4 py-3 text-right">Действие</th>
+                  <th className="px-4 py-2.5">Статья / Тема</th>
+                  <th className="px-3 py-2.5">Сайт</th>
+                  <th className="px-3 py-2.5 text-center">
+                    <InfoLabel
+                      label="QC"
+                      title={GLOSSARY.qc.title}
+                      badge={GLOSSARY.qc.badge}
+                      description={GLOSSARY.qc.description}
+                      details={[...GLOSSARY.qc.details]}
+                      side="bottom"
+                    />
+                  </th>
+                  <th className="px-3 py-2.5 text-right">Слова</th>
+                  <th className="px-3 py-2.5 text-center">Статус</th>
+                  <th className="px-3 py-2.5 text-right">Дата</th>
+                  <th className="px-4 py-2.5 text-right">Действие</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/6">
@@ -332,15 +351,17 @@ export function JournalView({
                   </tr>
                 ) : (
                   articles.map((a) => {
-                    const score = a.qc_report?.judge?.score
-                    const words = a.qc_report?.programmatic?.word_count
+                    const prog = a.qc_report?.programmatic
+                    const judge = a.qc_report?.judge
+                    const score = judge?.score
+                    const words = prog?.word_count
                     return (
                       <tr
                         key={a.id}
                         onClick={() => onOpenArticle(a.id)}
                         className="cursor-pointer transition hover:bg-white/[0.04]"
                       >
-                        <td className="max-w-[360px] px-4 py-3">
+                        <td className="max-w-[360px] px-4 py-2.5">
                           <div className="truncate font-semibold text-white">
                             {a.title || a.cluster_name || `Статья #${a.id}`}
                           </div>
@@ -353,28 +374,50 @@ export function JournalView({
                             )}
                           </div>
                         </td>
-                        <td className="px-3 py-3 font-mono text-[11px] text-[#E9DFF2]">
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-[#E9DFF2]">
                           {a.site_host}
                         </td>
-                        <td className="px-3 py-3 text-center font-mono text-[11px]">
+                        <td className="px-3 py-2.5 text-center font-mono text-[11px]">
                           {score != null ? (
-                            <span className="rounded-md bg-[#F8C630]/15 px-2 py-0.5 font-semibold text-[#F8C630]">
-                              {score.toFixed(1)}/10
-                            </span>
+                            <InfoTooltip
+                              title={`QC-сводка статьи #${a.id}`}
+                              badge={judge?.passed ? "PASSED" : "CHECK"}
+                              description={
+                                judge?.summary ||
+                                "Статья прошла программный аудит goldmark и оценку LLM-судьи."
+                              }
+                              details={[
+                                { label: "Оценка судьи", value: `${score.toFixed(1)} / 10`, accent: "gold" },
+                                ...(prog
+                                  ? [
+                                      { label: "Слов / H2", value: `${prog.word_count} / ${prog.h2_count}`, accent: "emerald" as const },
+                                      {
+                                        label: "Плотность ключа",
+                                        value: `${(prog.keyword_density * 100).toFixed(2)}%`,
+                                        accent: prog.keyword_density <= 0.06 ? ("violet" as const) : ("coral" as const),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            >
+                              <span className="cursor-help rounded-md bg-[#F8C630]/15 px-2 py-0.5 font-semibold text-[#F8C630]">
+                                {score.toFixed(1)}/10
+                              </span>
+                            </InfoTooltip>
                           ) : (
                             <span className="text-[#8E7AA3]">—</span>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-right font-mono text-[11px] text-[#C7B6D6]">
+                        <td className="px-3 py-2.5 text-right font-mono text-[11px] text-[#C7B6D6]">
                           {words ?? "—"}
                         </td>
-                        <td className="px-3 py-3 text-center">
+                        <td className="px-3 py-2.5 text-center">
                           <StatusBadge status={a.status} />
                         </td>
-                        <td className="px-3 py-3 text-right font-mono text-[11px] text-[#8E7AA3]">
+                        <td className="px-3 py-2.5 text-right font-mono text-[11px] text-[#8E7AA3]">
                           {new Date(a.created_at).toLocaleDateString("ru-RU")}
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-2.5 text-right">
                           <span className="font-semibold text-[#F8C630] hover:underline">
                             Открыть →
                           </span>
@@ -387,16 +430,16 @@ export function JournalView({
             </table>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-white/10 bg-[#180E22]/75">
+          <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-white/10 bg-[#180E22]/75">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
+              <thead className="sticky top-0 z-10 bg-[#22162B] font-mono text-[11px] text-[#BFAED0]">
                 <tr>
-                  <th className="px-4 py-3">Задание / Сайт</th>
-                  <th className="px-3 py-3 text-center">Статьи</th>
-                  <th className="px-3 py-3 text-right">Расход</th>
-                  <th className="px-3 py-3 text-center">Статус</th>
-                  <th className="px-3 py-3 text-right">Создано</th>
-                  <th className="px-4 py-3 text-right">Действия</th>
+                  <th className="px-4 py-2.5">Задание / Сайт</th>
+                  <th className="px-3 py-2.5 text-center">Статьи</th>
+                  <th className="px-3 py-2.5 text-right">Расход</th>
+                  <th className="px-3 py-2.5 text-center">Статус</th>
+                  <th className="px-3 py-2.5 text-right">Создано</th>
+                  <th className="px-4 py-2.5 text-right">Действия</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/6">
@@ -409,7 +452,7 @@ export function JournalView({
                 ) : (
                   jobs.map((j) => (
                     <tr key={j.id} className="hover:bg-white/[0.03]">
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-[11px] text-[#F8C630]">
                             #{j.id}
@@ -427,19 +470,19 @@ export function JournalView({
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-center font-mono text-[#E9DFF2]">
+                      <td className="px-3 py-2.5 text-center font-mono text-[#E9DFF2]">
                         {j.completed_articles} / {j.articles_count}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono text-[#F8C630]">
+                      <td className="px-3 py-2.5 text-right font-mono text-[#F8C630]">
                         ${j.total_cost_usd.toFixed(4)}
                       </td>
-                      <td className="px-3 py-3 text-center">
+                      <td className="px-3 py-2.5 text-center">
                         <StatusBadge status={j.status} />
                       </td>
-                      <td className="px-3 py-3 text-right font-mono text-[11px] text-[#8E7AA3]">
+                      <td className="px-3 py-2.5 text-right font-mono text-[11px] text-[#8E7AA3]">
                         {new Date(j.created_at).toLocaleString("ru-RU")}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -498,7 +541,7 @@ export function JournalView({
 
         {/* Pagination Bar */}
         {totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between px-1">
+          <div className="mt-3 flex shrink-0 items-center justify-between px-1">
             <span className="font-mono text-xs text-[#BFAED0]">
               Страница {page + 1} из {totalPages}
             </span>

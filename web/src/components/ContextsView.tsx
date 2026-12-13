@@ -9,6 +9,7 @@ import {
 } from "@/lib/api"
 import { LiquidButton } from "@/components/ui/button"
 import { GlassSelect } from "@/components/ui/glass-controls"
+import { GLOSSARY, InfoLabel } from "@/components/ui/info-tooltip"
 
 interface ContextsViewProps {
   contexts: ModelContextItem[]
@@ -74,89 +75,102 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1392px] space-y-6 px-4 pb-16 pt-5">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-3 lg:h-full lg:overflow-hidden">
       {msg && (
-        <div className="rounded-2xl border border-[#F8C630]/45 bg-[#F8C630]/12 px-4 py-3 text-xs text-[#FFF3C4]">
+        <div className="shrink-0 rounded-2xl border border-[#F8C630]/45 bg-[#F8C630]/12 px-4 py-2.5 text-xs text-[#FFF3C4]">
           {msg}
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-12">
         {/* Left: Add Brand / Model Context */}
-        <section className="glass-island rounded-3xl p-6 lg:col-span-5">
-          <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#E54F6D]/40 bg-[#E54F6D]/15 text-[#FF9DB0]">
-              <BookMarked className="h-5 w-5" />
+        <section className="glass-island flex min-h-0 flex-col justify-between overflow-y-auto rounded-2xl p-5 lg:col-span-5">
+          <div>
+            <div className="mb-3.5 flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E54F6D]/40 bg-[#E54F6D]/15 text-[#FF9DB0]">
+                <BookMarked className="h-4 w-4" />
+              </div>
+              <div>
+                <InfoLabel
+                  label={<span className="text-base font-bold text-white">Новый контекст для модели</span>}
+                  title={GLOSSARY.brandContext.title}
+                  badge={GLOSSARY.brandContext.badge}
+                  description={GLOSSARY.brandContext.description}
+                />
+                <p className="text-xs text-[#BFAED0]">
+                  Подмешивается в бриф, статью и проверку LLM-судьи
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Новый контекст для модели</h2>
-              <p className="text-xs text-[#BFAED0]">
-                Подмешивается в бриф, статью и проверку LLM-судьи
-              </p>
-            </div>
+
+            <form onSubmit={handleCreateContext} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#C7B6D6]">
+                  Название
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Например: Прайс и гарантии клиники Смайл-Дент"
+                  className="glass-field h-9 w-full rounded-xl px-3.5 text-xs text-white placeholder:text-[#7E6B94]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#C7B6D6]">
+                  Категория
+                </label>
+                <GlassSelect
+                  value={category}
+                  onChange={(v) => setCategory(v as ModelContextItem["category"])}
+                  compact
+                  options={[
+                    { value: "brand_voice", label: "Редполитика / Тон", hint: "brand_voice", dotColor: "#F8C630" },
+                    { value: "facts", label: "Факты и УТП компании", hint: "facts", dotColor: "#7E6BFF" },
+                    { value: "products", label: "Услуги, товары и цены", hint: "products", dotColor: "#9B72CF" },
+                    { value: "restrictions", label: "Запреты и оговорки", hint: "restrictions", dotColor: "#E54F6D" },
+                    { value: "custom", label: "Произвольный контекст", hint: "custom", dotColor: "#C7B6D6" },
+                  ]}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#C7B6D6]">
+                  Содержимое контекста
+                </label>
+                <textarea
+                  rows={5}
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  placeholder="Укажите проверенные факты, цены, стиль обращения («вы»), обязательные дисклеймеры или запрещённые формулировки..."
+                  className="glass-field w-full rounded-xl p-3 text-xs leading-relaxed text-white placeholder:text-[#7E6B94]"
+                />
+              </div>
+
+              <LiquidButton
+                type="submit"
+                variant="coral"
+                size="lg"
+                disabled={busy}
+                className="w-full"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Сохранить контекст</span>
+              </LiquidButton>
+            </form>
           </div>
 
-          <form onSubmit={handleCreateContext} className="space-y-3.5">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#C7B6D6]">
-                Название
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Например: Прайс и гарантии клиники Смайл-Дент"
-                className="glass-field h-10 w-full rounded-xl px-3.5 text-xs text-white placeholder:text-[#7E6B94]"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#C7B6D6]">
-                Категория
-              </label>
-              <GlassSelect
-                value={category}
-                onChange={(v) => setCategory(v as ModelContextItem["category"])}
-                options={[
-                  { value: "brand_voice", label: "Редполитика / Тон", hint: "brand_voice", dotColor: "#F8C630" },
-                  { value: "facts", label: "Факты и УТП компании", hint: "facts", dotColor: "#7E6BFF" },
-                  { value: "products", label: "Услуги, товары и цены", hint: "products", dotColor: "#9B72CF" },
-                  { value: "restrictions", label: "Запреты и оговорки", hint: "restrictions", dotColor: "#E54F6D" },
-                  { value: "custom", label: "Произвольный контекст", hint: "custom", dotColor: "#C7B6D6" },
-                ]}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#C7B6D6]">
-                Содержимое контекста
-              </label>
-              <textarea
-                rows={6}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Укажите проверенные факты, цены, стиль обращения («вы»), обязательные дисклеймеры или запрещённые формулировки..."
-                className="glass-field w-full rounded-xl p-3.5 text-xs leading-relaxed text-white placeholder:text-[#7E6B94]"
-              />
-            </div>
-
-            <LiquidButton
-              type="submit"
-              variant="coral"
-              size="lg"
-              disabled={busy}
-              className="w-full"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Сохранить контекст</span>
-            </LiquidButton>
-          </form>
-
           {/* Optional API Key Box for secured deployments */}
-          <div className="mt-6 border-t border-white/10 pt-5">
+          <div className="mt-4 border-t border-white/10 pt-4">
             <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#E9DFF2]">
               <KeyRound className="h-3.5 w-3.5 text-[#F8C630]" />
-              <span>API-ключ сервиса (если включён API_KEY в .env)</span>
+              <InfoLabel
+                label="Ключ доступа к API (X-API-Key)"
+                title="Авторизация по ключу доступа"
+                badge="Безопасность"
+                description="Если на сервере включена защита по API-ключу, укажите ваш токен здесь — браузер будет автоматически передавать X-API-Key в запросах и SSE."
+              />
             </div>
             <div className="flex gap-2">
               <input
@@ -173,22 +187,22 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
           </div>
         </section>
 
-        {/* Right: Existing Contexts + Saved Presets */}
-        <div className="space-y-6 lg:col-span-7">
-          <section className="glass-island rounded-3xl p-6">
-            <h3 className="mb-4 text-base font-bold text-white">
+        {/* Right: Existing Contexts + Saved Presets (split equally with internal scroll) */}
+        <div className="flex min-h-0 flex-col gap-3.5 lg:col-span-7">
+          <section className="glass-island flex min-h-0 flex-1 flex-col rounded-2xl p-4.5">
+            <h3 className="mb-3 shrink-0 text-sm font-bold text-white">
               Сохранённые контексты ({contexts.length})
             </h3>
-            {contexts.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-[#180E22]/60 p-8 text-center text-xs text-[#BFAED0]">
-                Контекстов пока нет. Создайте первый слева — он сразу появится в форме запуска.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {contexts.map((c) => (
+            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
+              {contexts.length === 0 ? (
+                <div className="rounded-2xl border border-white/10 bg-[#180E22]/60 p-6 text-center text-xs text-[#BFAED0]">
+                  Контекстов пока нет. Создайте первый слева — он сразу появится в форме запуска.
+                </div>
+              ) : (
+                contexts.map((c) => (
                   <div
                     key={c.id}
-                    className="rounded-2xl border border-white/10 bg-[#180E22]/80 p-4"
+                    className="rounded-2xl border border-white/10 bg-[#180E22]/80 p-3.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -198,7 +212,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                             {c.category}
                           </span>
                         </div>
-                        <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[#C7B6D6]">
+                        <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-[#C7B6D6]">
                           {c.content}
                         </p>
                       </div>
@@ -212,23 +226,23 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                       </button>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+                ))
+              )}
+            </div>
           </section>
 
-          <section className="glass-island rounded-3xl p-6">
-            <div className="mb-4 flex items-center gap-2">
+          <section className="glass-island flex min-h-0 flex-1 flex-col rounded-2xl p-4.5">
+            <div className="mb-3 flex shrink-0 items-center gap-2">
               <Layers className="h-4 w-4 text-[#F8C630]" />
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-sm font-bold text-white">
                 Шаблоны настроек ({presets.length})
               </h3>
             </div>
-            <div className="space-y-2.5">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
               {presets.map((p) => (
                 <div
                   key={p.id}
-                  className="flex items-start justify-between gap-3 rounded-2xl border border-white/10 bg-[#180E22]/80 p-4"
+                  className="flex items-start justify-between gap-3 rounded-2xl border border-white/10 bg-[#180E22]/80 p-3.5"
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -245,9 +259,9 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                       )}
                     </div>
                     {p.description && (
-                      <p className="mt-1 text-xs text-[#BFAED0]">{p.description}</p>
+                      <p className="mt-0.5 text-xs text-[#BFAED0]">{p.description}</p>
                     )}
-                    <div className="mt-2 font-mono text-[11px] text-[#8E7AA3]">
+                    <div className="mt-1.5 font-mono text-[11px] text-[#8E7AA3]">
                       {p.min_words || 500}–{p.max_words || 1500} слов · QC-судья:{" "}
                       {p.enable_llm_judge ? "вкл" : "выкл"}
                     </div>

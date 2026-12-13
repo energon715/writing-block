@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from "react"
-import { ChevronDown, ChevronUp, X, ExternalLink, ArrowRight, Archive } from "lucide-react"
+import { ChevronDown, ChevronUp, X, ExternalLink, ArrowRight, Archive, Sparkles } from "lucide-react"
 import { GlobalStats, JobSummary } from "@/lib/api"
 import { LiquidButton } from "@/components/ui/button"
+import { InfoTooltip, GLOSSARY } from "@/components/ui/info-tooltip"
 import { StatusBadge, isActiveStatus, jobStepIndex } from "@/components/UnbloBrand"
 import { cn } from "@/lib/utils"
 
@@ -10,6 +11,7 @@ export type AppTab = "launch" | "core" | "article" | "journal" | "contexts"
 interface TopbarProps {
   activeTab: AppTab
   onTabChange: (tab: AppTab) => void
+  onOpenPortal: () => void
   onArchiveCompleted: () => Promise<void>
   apiOnline: boolean
   stats: GlobalStats | null
@@ -20,6 +22,7 @@ interface TopbarProps {
 export function Topbar({
   activeTab,
   onTabChange,
+  onOpenPortal,
   onArchiveCompleted,
   apiOnline,
   stats,
@@ -56,12 +59,44 @@ export function Topbar({
         ? doneJobs
         : jobs
 
-  const navItems: { id: AppTab; label: string }[] = [
-    { id: "launch", label: "Запуск" },
-    { id: "core", label: "Ядро и очередь" },
-    { id: "article", label: "Статья и QC" },
-    { id: "journal", label: "Журнал" },
-    { id: "contexts", label: "Контексты" },
+  const navItems: {
+    id: AppTab
+    label: string
+    tipTitle: string
+    tipDesc: string
+    tipBadge?: string
+  }[] = [
+    {
+      id: "launch",
+      label: "Запуск",
+      tipTitle: "Экран запуска конвейера",
+      tipDesc: "Укажите URL сайта, число статей, шаблон нейросети и контекст бренда.",
+    },
+    {
+      id: "core",
+      label: "Ядро и очередь",
+      tipTitle: "Семантическое ядро и прогресс",
+      tipDesc: "Живой прогресс 5 шагов (SSE), кластеры тем, таблица Яндекс.Вордстата и журнал вызовов LLM.",
+    },
+    {
+      id: "article",
+      label: "Статья и QC",
+      tipTitle: GLOSSARY.qc.title,
+      tipDesc: "Просмотр готовой статьи, SERP-сниппета, брифа, снапшотов и подробного отчёта QC (goldmark + LLM-судья).",
+      tipBadge: "QC",
+    },
+    {
+      id: "journal",
+      label: "Журнал",
+      tipTitle: "Глобальный журнал и архив",
+      tipDesc: "Все сгенерированные статьи и задания с поиском, фильтрами и пагинацией — даже после очистки активного списка.",
+    },
+    {
+      id: "contexts",
+      label: "Контексты",
+      tipTitle: "Контексты бренда и шаблоны",
+      tipDesc: "Библиотека фактов, прайса, редполитики и сохранённых пресетов настроек моделей.",
+    },
   ]
 
   const defaultProviderLabel = stats
@@ -71,80 +106,136 @@ export function Topbar({
     : "LLM · loading"
 
   return (
-    <header className="relative z-40 mx-auto w-full max-w-[1392px] px-4 pt-5">
-      <div className="glass-island flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3">
+    <header className="relative z-40 mx-auto w-full max-w-[1440px] shrink-0 px-4 pt-3">
+      <div className="glass-island flex flex-wrap items-center justify-between gap-2.5 rounded-2xl px-4 py-2">
         {/* Left: Brand + Navigation */}
-        <div className="flex flex-wrap items-center gap-5">
+        <div className="flex flex-wrap items-center gap-4">
           <button
             type="button"
             onClick={() => onTabChange("launch")}
-            title="Перейти на экран запуска"
-            className="flex cursor-pointer items-center gap-2.5 text-left transition hover:opacity-85"
+            className="flex cursor-pointer items-center gap-2 text-left transition hover:opacity-85"
           >
-            <span className="text-xl font-extrabold tracking-widest text-white">
+            <span className="text-lg font-extrabold tracking-widest text-white">
               Unblo
             </span>
           </button>
 
-          <nav className="flex flex-wrap items-center gap-1.5">
+          <nav className="flex flex-wrap items-center gap-1">
             {navItems.map((item) => {
               const active = activeTab === item.id
               return (
-                <button
+                <InfoTooltip
                   key={item.id}
-                  type="button"
-                  onClick={() => onTabChange(item.id)}
-                  className={cn(
-                    "cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-medium transition-all",
-                    active
-                      ? "bg-[#451F55] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
-                      : "text-[#C7B6D6] hover:bg-white/[0.06] hover:text-white"
-                  )}
+                  title={item.tipTitle}
+                  description={item.tipDesc}
+                  badge={item.tipBadge}
+                  side="bottom"
+                  delayMs={240}
                 >
-                  {item.label}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onTabChange(item.id)}
+                    className={cn(
+                      "cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium transition-all",
+                      active
+                        ? "bg-[#451F55] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                        : "text-[#C7B6D6] hover:bg-white/[0.06] hover:text-white"
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                </InfoTooltip>
               )
             })}
           </nav>
         </div>
 
-        {/* Right: Health + Active LLM + Queue Popover */}
-        <div className="relative flex items-center gap-2.5" ref={popRef}>
-          <a
-            href="/swagger/"
-            target="_blank"
-            rel="noreferrer"
-            title="Открыть Swagger OpenAPI"
-            className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#180E22]/80 px-3 py-1.5 font-mono text-[11px] text-[#C7B6D6] transition hover:border-white/25 hover:text-white md:inline-flex"
+        {/* Right: Portal + Health + Active LLM + Queue Popover */}
+        <div className="relative flex items-center gap-2" ref={popRef}>
+          <InfoTooltip
+            title="Стартовый экран (Dots Portal)"
+            badge="Интро"
+            description="Открыть полноэкранный интерактивный портал входа Unblo. При обычном обновлении страницы (F5) вы остаётесь в админке."
+            side="bottom"
           >
-            <span>Swagger</span>
-            <ExternalLink className="h-3 w-3" />
-          </a>
+            <button
+              type="button"
+              onClick={onOpenPortal}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/10 bg-[#180E22]/80 px-2.5 py-1 font-mono text-[11px] text-[#F8C630] transition hover:border-[#F8C630]/45 hover:bg-[#F8C630]/10"
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>Интро</span>
+            </button>
+          </InfoTooltip>
 
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#180E22]/85 px-3 py-1.5 font-mono text-[11px] text-[#E9DFF2]">
-            <span
-              className={cn(
-                "h-2 w-2 rounded-full",
-                apiOnline
-                  ? "bg-[#F8C630] shadow-[0_0_8px_#F8C630]"
-                  : "bg-[#E54F6D] shadow-[0_0_8px_#E54F6D]"
-              )}
-            />
-            <span>API · {apiOnline ? "Online" : "Offline"}</span>
-          </div>
-
-          <div
-            title={defaultProviderLabel}
-            className="hidden max-w-[210px] truncate rounded-full border border-white/10 bg-[#180E22]/85 px-3 py-1.5 font-mono text-[11px] text-[#C7B6D6] lg:block"
+          <InfoTooltip
+            title="Swagger / OpenAPI 3.0"
+            badge="REST API"
+            description="Интерактивная документация всех эндпоинтов Unblo. Можно тестировать запросы прямо из браузера."
+            side="bottom"
           >
-            {defaultProviderLabel}
-          </div>
+            <a
+              href="/swagger/"
+              target="_blank"
+              rel="noreferrer"
+              className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#180E22]/80 px-2.5 py-1 font-mono text-[11px] text-[#C7B6D6] transition hover:border-white/25 hover:text-white md:inline-flex"
+            >
+              <span>Swagger</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </InfoTooltip>
+
+          <InfoTooltip
+            title={apiOnline ? "Бэкенд Unblo в сети" : "Нет связи с API"}
+            badge={apiOnline ? "Online" : "Offline"}
+            description={
+              apiOnline
+                ? "Go API и PostgreSQL + pgvector отвечают штатно. Данные обновляются каждые 5 секунд и через SSE."
+                : "Сервер API на :8080 не отвечает. Убедитесь, что запущены cmd/api и Docker Postgres."
+            }
+            side="bottom"
+          >
+            <div className="inline-flex cursor-help items-center gap-1.5 rounded-full border border-white/10 bg-[#180E22]/85 px-2.5 py-1 font-mono text-[11px] text-[#E9DFF2]">
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full",
+                  apiOnline
+                    ? "bg-[#F8C630] shadow-[0_0_8px_#F8C630]"
+                    : "bg-[#E54F6D] shadow-[0_0_8px_#E54F6D]"
+                )}
+              />
+              <span>API · {apiOnline ? "Online" : "Offline"}</span>
+            </div>
+          </InfoTooltip>
+
+          <InfoTooltip
+            title="Активная нейросеть по умолчанию"
+            badge="LLM Router"
+            description="Основной провайдер и модель сервиса. При ошибке включается резервный Fallback; на каждое задание можно переопределить в карточке ниже."
+            details={
+              stats
+                ? [
+                    { label: "Провайдер", value: stats.default_provider, accent: "gold" },
+                    {
+                      label: "За 24ч",
+                      value: `$${stats.daily_cost_usd.toFixed(3)} / $${stats.daily_budget_usd.toFixed(2)}`,
+                      accent: "emerald",
+                    },
+                  ]
+                : undefined
+            }
+            side="bottom"
+          >
+            <div className="hidden max-w-[200px] cursor-help truncate rounded-full border border-white/10 bg-[#180E22]/85 px-2.5 py-1 font-mono text-[11px] text-[#C7B6D6] lg:block">
+              {defaultProviderLabel}
+            </div>
+          </InfoTooltip>
 
           <LiquidButton
             size="sm"
             variant={queueOpen ? "gold" : "violet"}
             onClick={() => setQueueOpen((v) => !v)}
-            className="h-9 px-3.5 text-xs"
+            className="h-8 px-3 text-xs"
           >
             <span
               className={cn(
