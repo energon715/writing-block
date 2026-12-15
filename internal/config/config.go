@@ -26,6 +26,7 @@ type Config struct {
 type SecurityConfig struct {
 	APIKey             string        `env:"API_KEY" envDefault:""`
 	CORSAllowedOrigins string        `env:"CORS_ALLOWED_ORIGINS" envDefault:"*"`
+	TrustProxy         bool          `env:"TRUST_PROXY" envDefault:"false"`
 	WriteRPM           int           `env:"RATE_LIMIT_WRITE_RPM" envDefault:"15"`
 	ReadRPM            int           `env:"RATE_LIMIT_READ_RPM" envDefault:"120"`
 	MaxActiveJobs      int           `env:"MAX_ACTIVE_JOBS" envDefault:"20"`

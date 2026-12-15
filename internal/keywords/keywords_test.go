@@ -75,6 +75,15 @@ func TestWordstatSource_APICallAndCache(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("expected cache hit (still 1 API call), got %d", hits.Load())
 	}
+
+	// Different region must miss cache and query Wordstat separately.
+	srcSpb := NewWordstatSource(srv.URL, "AQVN-test-token", "b1gtestfolder", []int{2}, 5*time.Second, cache, time.Hour)
+	if _, err := srcSpb.Expand(context.Background(), []string{"уход за имплантами"}); err != nil {
+		t.Fatalf("SPb Expand failed: %v", err)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("expected cache miss for different region (2 API calls), got %d", hits.Load())
+	}
 }
 
 func TestMockSource_FixturesAndSynthesis(t *testing.T) {

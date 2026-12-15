@@ -270,6 +270,12 @@ func validatePresetInput(in *PresetInput) error {
 	if in.Temperature != nil && (*in.Temperature < 0 || *in.Temperature > 2) {
 		return errors.New("temperature must be between 0 and 2")
 	}
+	if in.MinWords != nil && *in.MinWords <= 0 {
+		return errors.New("min_words must be positive")
+	}
+	if in.MaxWords != nil && *in.MaxWords <= 0 {
+		return errors.New("max_words must be positive")
+	}
 	if in.MinWords != nil && in.MaxWords != nil && *in.MinWords > *in.MaxWords {
 		return errors.New("min_words cannot exceed max_words")
 	}

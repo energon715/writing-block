@@ -125,7 +125,7 @@ func (m *MockLLM) Generate(_ context.Context, req GenerateRequest) (GenerateResp
 		Model:            "mock-v1",
 		PromptTokens:     250,
 		CompletionTokens: 450,
-		CostUSD:          0.001,
+		CostUSD:          0,
 		Duration:         time.Since(start),
 	}, nil
 }

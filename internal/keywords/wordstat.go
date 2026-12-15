@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -144,10 +145,25 @@ func (w *WordstatSource) Expand(ctx context.Context, seeds []string) ([]Keyword,
 	return out, nil
 }
 
+func (w *WordstatSource) cacheKey(seed string) string {
+	norm := strings.ToLower(strings.TrimSpace(seed))
+	if len(w.regions) == 0 {
+		return norm
+	}
+	regs := append([]int(nil), w.regions...)
+	slices.Sort(regs)
+	parts := make([]string, len(regs))
+	for i, r := range regs {
+		parts[i] = strconv.Itoa(r)
+	}
+	return norm + "|r=" + strings.Join(parts, ",")
+}
+
 func (w *WordstatSource) expandSeed(ctx context.Context, seed string) ([]Keyword, error) {
-	// 1. Check Postgres cache.
+	key := w.cacheKey(seed)
+	// 1. Check Postgres cache (scoped by normalized seed and sorted regions).
 	if w.cache != nil {
-		row, err := w.cache.GetWordstatCache(ctx, seed)
+		row, err := w.cache.GetWordstatCache(ctx, key)
 		if err == nil && row.CreatedAt.Valid && time.Since(row.CreatedAt.Time) < w.cacheTTL {
 			if cached, err := unmarshalKeywords(row.Response); err == nil {
 				return cached, nil
@@ -241,7 +257,7 @@ func (w *WordstatSource) expandSeed(ctx context.Context, seed string) ([]Keyword
 	if w.cache != nil {
 		if encoded, err := marshalKeywords(kws); err == nil {
 			_ = w.cache.UpsertWordstatCache(ctx, db.UpsertWordstatCacheParams{
-				Seed:     seed,
+				Seed:     key,
 				Response: encoded,
 			})
 		}

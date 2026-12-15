@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"writing-block/internal/config"
 	"writing-block/internal/db"
 	"writing-block/internal/llm"
+	"writing-block/internal/publisher"
 	"writing-block/internal/qc"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +29,7 @@ type ArticlesHandler struct {
 	pool    *pgxpool.Pool
 	queries *db.Queries
 	qcCfg   config.QCConfig
+	pub     publisher.Publisher
 }
 
 func NewArticlesHandler(pool *pgxpool.Pool, queries *db.Queries) *ArticlesHandler {
@@ -33,6 +38,11 @@ func NewArticlesHandler(pool *pgxpool.Pool, queries *db.Queries) *ArticlesHandle
 
 func (h *ArticlesHandler) WithQCConfig(cfg config.QCConfig) *ArticlesHandler {
 	h.qcCfg = cfg
+	return h
+}
+
+func (h *ArticlesHandler) WithPublisher(pub publisher.Publisher) *ArticlesHandler {
+	h.pub = pub
 	return h
 }
 
@@ -97,7 +107,7 @@ func (h *ArticlesHandler) ListJournal(w http.ResponseWriter, r *http.Request) {
 	}
 	var searchFilter pgtype.Text
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		searchFilter = pgtype.Text{String: q, Valid: true}
+		searchFilter = pgtype.Text{String: escapeLike(q), Valid: true}
 	}
 	archiveMode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("archived")))
 	switch archiveMode {
@@ -510,22 +520,7 @@ func (h *ArticlesHandler) GetWritingContext(w http.ResponseWriter, r *http.Reque
 		})
 	}
 
-	checkerCfg := h.qcCfg
-	if checkerCfg.MinWords <= 0 {
-		checkerCfg.MinWords = 300
-	}
-	if checkerCfg.MaxWords <= 0 {
-		checkerCfg.MaxWords = 3500
-	}
-	if checkerCfg.MaxMetaTitleLen <= 0 {
-		checkerCfg.MaxMetaTitleLen = 60
-	}
-	if checkerCfg.MaxMetaDescLen <= 0 {
-		checkerCfg.MaxMetaDescLen = 160
-	}
-	if checkerCfg.MaxKeywordDensity <= 0 {
-		checkerCfg.MaxKeywordDensity = 0.06
-	}
+	checkerCfg := resolveJobQCConfig(ctx, h.queries, h.qcCfg, job)
 
 	RespondJSON(w, http.StatusOK, map[string]any{
 		"article": toArticleDetail(art),
@@ -546,13 +541,16 @@ func (h *ArticlesHandler) GetWritingContext(w http.ResponseWriter, r *http.Reque
 		"brand_contexts": contextsOut,
 		"requirements":   textPtr(job.Requirements.String, job.Requirements.Valid),
 		"qc_rules": map[string]any{
-			"min_words":           checkerCfg.MinWords,
-			"max_words":           checkerCfg.MaxWords,
-			"max_meta_title_len":  checkerCfg.MaxMetaTitleLen,
-			"max_meta_desc_len":   checkerCfg.MaxMetaDescLen,
-			"max_keyword_density": checkerCfg.MaxKeywordDensity,
-			"require_single_h1":   true,
-			"require_h2_sections": true,
+			"min_words":                        checkerCfg.MinWords,
+			"max_words":                        checkerCfg.MaxWords,
+			"max_meta_title_len":               checkerCfg.MaxMetaTitleLen,
+			"max_meta_desc_len":                checkerCfg.MaxMetaDescLen,
+			"max_keyword_density":              checkerCfg.MaxKeywordDensity,
+			"require_single_h1":                true,
+			"require_h2_sections":              true,
+			"require_keyword_in_h1":            true,
+			"require_keyword_in_first_paragraph": true,
+			"main_keyword_exact_substring":     mainKeyword,
 		},
 	})
 }
@@ -600,8 +598,8 @@ func (h *ArticlesHandler) SubmitDraft(w http.ResponseWriter, r *http.Request) {
 	if metaTitle == "" {
 		metaTitle = title
 	}
-	if len(req.Brief) > 0 && !json.Valid(req.Brief) {
-		RespondError(w, http.StatusBadRequest, "brief must be valid JSON")
+	if len(req.Brief) > 0 && !isJSONObject(req.Brief) {
+		RespondError(w, http.StatusBadRequest, "brief must be a valid JSON object")
 		return
 	}
 
@@ -648,24 +646,45 @@ func (h *ArticlesHandler) SubmitDraft(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Preserve existing article body as a snapshot before overwriting.
-	if current.Body.Valid && strings.TrimSpace(current.Body.String) != "" {
-		_, _ = qtx.CreateArticleVersion(ctx, db.CreateArticleVersionParams{
-			ArticleID:       current.ID,
-			Title:           current.Title,
-			MetaTitle:       current.MetaTitle,
-			MetaDescription: current.MetaDescription,
-			Body:            current.Body,
-			Brief:           current.Brief,
-			QcReport:        current.QcReport,
-			Reason:          "before_external_draft",
-		})
+	job, err := qtx.GetJob(ctx, current.JobID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "get job error")
+		return
 	}
 
-	// Run real goldmark programmatic SEO QC on the submitted article.
-	checker := qc.NewChecker(h.qcCfg, nil)
+	// Preserve existing article body as a snapshot only if it differs from the latest snapshot.
+	if current.Body.Valid && strings.TrimSpace(current.Body.String) != "" {
+		needPreSnapshot := true
+		if versions, err := qtx.ListArticleVersions(ctx, current.ID); err == nil && len(versions) > 0 {
+			latest := versions[0]
+			if latest.Body.String == current.Body.String &&
+				latest.Title.String == current.Title.String &&
+				latest.MetaTitle.String == current.MetaTitle.String &&
+				latest.MetaDescription.String == current.MetaDescription.String {
+				needPreSnapshot = false
+			}
+		}
+		if needPreSnapshot {
+			_, _ = qtx.CreateArticleVersion(ctx, db.CreateArticleVersionParams{
+				ArticleID:       current.ID,
+				Title:           current.Title,
+				MetaTitle:       current.MetaTitle,
+				MetaDescription: current.MetaDescription,
+				Body:            current.Body,
+				Brief:           current.Brief,
+				QcReport:        current.QcReport,
+				Reason:          "before_external_draft",
+			})
+		}
+	}
+
+	// Run real goldmark programmatic SEO QC using job preset/override word limits.
+	effectiveQCCfg := resolveJobQCConfig(ctx, qtx, h.qcCfg, job)
+	checker := qc.NewChecker(effectiveQCCfg, nil)
 	prog := checker.RunProgrammatic(qc.ArticleInput{
 		MainKeyword:     mainKeyword,
+		MinWords:        effectiveQCCfg.MinWords,
+		MaxWords:        effectiveQCCfg.MaxWords,
 		Title:           title,
 		MetaTitle:       metaTitle,
 		MetaDescription: metaDesc,
@@ -753,34 +772,36 @@ func (h *ArticlesHandler) SubmitDraft(w http.ResponseWriter, r *http.Request) {
 		Message:   fmt.Sprintf("Внешний агент (%s) сохранил статью #%d (%d слов, QC passed=%v)", author, articleID, prog.WordCount, report.Passed),
 	})
 
-	jobStatus := ""
+	jobStatus := job.Status
 	completeIfReady := true
 	if req.CompleteJobIfReady != nil {
 		completeIfReady = *req.CompleteJobIfReady
 	}
-	if job, err := qtx.GetJob(ctx, current.JobID); err == nil {
-		jobStatus = job.Status
-		if completeIfReady && report.Passed && (job.Status == "awaiting_approval" || job.Status == "generating" || job.Status == "pending") {
-			if allArts, err := qtx.ListArticlesByJob(ctx, current.JobID); err == nil && len(allArts) > 0 {
-				allReady := true
-				for _, a := range allArts {
-					if a.Status != "checked" && a.Status != "published" && a.Status != "cancelled" {
-						allReady = false
-						break
-					}
+	if completeIfReady && report.Passed && (job.Status == "awaiting_approval" || job.Status == "generating" || job.Status == "pending") {
+		if allArts, err := qtx.ListArticlesByJob(ctx, current.JobID); err == nil && len(allArts) > 0 {
+			allReady := true
+			for _, a := range allArts {
+				if a.Status != "checked" && a.Status != "published" && a.Status != "cancelled" {
+					allReady = false
+					break
 				}
-				if allReady {
-					if err := qtx.UpdateJobStatus(ctx, db.UpdateJobStatusParams{ID: current.JobID, Status: "done"}); err == nil {
-						jobStatus = "done"
-						_, _ = qtx.CreateJobEvent(ctx, db.CreateJobEventParams{
-							JobID:     current.JobID,
-							EventType: "job_completed",
-							Message:   fmt.Sprintf("Задание #%d завершено после сохранения статьи от %s", current.JobID, author),
-						})
-					}
+			}
+			if allReady {
+				if err := qtx.UpdateJobStatus(ctx, db.UpdateJobStatusParams{ID: current.JobID, Status: "done"}); err == nil {
+					jobStatus = "done"
+					_, _ = qtx.CreateJobEvent(ctx, db.CreateJobEventParams{
+						JobID:     current.JobID,
+						EventType: "job_completed",
+						Message:   fmt.Sprintf("Задание #%d завершено после сохранения статьи от %s", current.JobID, author),
+					})
 				}
 			}
 		}
+	}
+
+	var siteURL string
+	if site, err := qtx.GetSite(ctx, job.SiteID); err == nil {
+		siteURL = site.Url
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -788,11 +809,104 @@ func (h *ArticlesHandler) SubmitDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Publish passing external drafts via WebhookPublisher when configured (same as worker flow).
+	if status == "checked" && h.pub != nil && h.pub.Enabled() {
+		payload := publisher.ArticlePayload{
+			ID:              saved.ID,
+			JobID:           saved.JobID,
+			ClusterID:       saved.ClusterID,
+			SiteURL:         siteURL,
+			Title:           title,
+			MetaTitle:       metaTitle,
+			MetaDescription: metaDesc,
+			Body:            body,
+			Brief:           rawJSON(saved.Brief),
+			QCReport:        rawJSON(saved.QcReport),
+		}
+		go func() {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := h.pub.Publish(pubCtx, payload); err != nil {
+				slog.Warn("external draft webhook publish failed", "article_id", saved.ID, "error", err)
+				return
+			}
+			_ = h.queries.UpdateArticleStatus(pubCtx, db.UpdateArticleStatusParams{
+				ID:     saved.ID,
+				Status: "published",
+			})
+			_, _ = h.queries.CreateJobEvent(pubCtx, db.CreateJobEventParams{
+				JobID:     saved.JobID,
+				ArticleID: pgtype.Int8{Int64: saved.ID, Valid: true},
+				EventType: "article_published",
+				Message:   fmt.Sprintf("Статья #%d опубликована по webhook после сохранения от %s", saved.ID, author),
+			})
+		}()
+	}
+
 	RespondJSON(w, http.StatusOK, map[string]any{
 		"article":    toArticleDetail(saved),
 		"qc_report":  report,
 		"job_status": jobStatus,
 	})
+}
+
+func resolveJobQCConfig(ctx context.Context, q *db.Queries, base config.QCConfig, job db.Job) config.QCConfig {
+	cfg := base
+	if cfg.MinWords <= 0 {
+		cfg.MinWords = 300
+	}
+	if cfg.MaxWords <= 0 {
+		cfg.MaxWords = 3500
+	}
+	if cfg.MaxMetaTitleLen <= 0 {
+		cfg.MaxMetaTitleLen = 60
+	}
+	if cfg.MaxMetaDescLen <= 0 {
+		cfg.MaxMetaDescLen = 160
+	}
+	if cfg.MaxKeywordDensity <= 0 {
+		cfg.MaxKeywordDensity = 0.06
+	}
+	if job.PresetID.Valid {
+		if preset, err := q.GetPreset(ctx, job.PresetID.Int64); err == nil {
+			if preset.MinWords.Valid && preset.MinWords.Int32 > 0 {
+				cfg.MinWords = int(preset.MinWords.Int32)
+			}
+			if preset.MaxWords.Valid && preset.MaxWords.Int32 > 0 {
+				cfg.MaxWords = int(preset.MaxWords.Int32)
+			}
+		}
+	}
+	if len(job.LlmConfig) > 0 {
+		var ov struct {
+			MinWords int `json:"min_words"`
+			MaxWords int `json:"max_words"`
+		}
+		if json.Unmarshal(job.LlmConfig, &ov) == nil {
+			if ov.MinWords > 0 {
+				cfg.MinWords = ov.MinWords
+			}
+			if ov.MaxWords > 0 {
+				cfg.MaxWords = ov.MaxWords
+			}
+		}
+	}
+	return cfg
+}
+
+func isJSONObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
+		return false
+	}
+	return json.Valid(trimmed)
+}
+
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
 }
 
 func toArticleDetail(a db.Article) ArticleDetailResponse {

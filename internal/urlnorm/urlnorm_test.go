@@ -130,6 +130,26 @@ func TestNormalize(t *testing.T) {
 			input:   "http://0.0.0.0",
 			wantErr: true,
 		},
+		{
+			name:    "ssrf 100.64.0.1 cgnat",
+			input:   "http://100.64.0.1",
+			wantErr: true,
+		},
+		{
+			name:    "ssrf 192.0.2.1 test-net",
+			input:   "http://192.0.2.1",
+			wantErr: true,
+		},
+		{
+			name:    "ssrf 198.18.0.1 benchmark",
+			input:   "http://198.18.0.1",
+			wantErr: true,
+		},
+		{
+			name:    "ssrf [::ffff:127.0.0.1] ipv4-mapped loopback",
+			input:   "http://[::ffff:127.0.0.1]",
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {

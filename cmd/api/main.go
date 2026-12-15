@@ -12,6 +12,7 @@ import (
 	"writing-block/internal/config"
 	"writing-block/internal/db"
 	"writing-block/internal/httpapi"
+	"writing-block/internal/publisher"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -45,7 +46,9 @@ func main() {
 	r := chi.NewRouter()
 
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	if cfg.Security.TrustProxy {
+		r.Use(middleware.RealIP)
+	}
 	r.Use(httpapi.SecurityHeaders)
 	r.Use(httpapi.CORS(cfg.Security.CORSAllowedOrigins))
 	r.Use(httpapi.RequestLogger)
@@ -53,7 +56,9 @@ func main() {
 
 	queries := db.New(pool)
 	jobsHandler := httpapi.NewJobsHandler(pool, queries, cfg)
-	articlesHandler := httpapi.NewArticlesHandler(pool, queries).WithQCConfig(cfg.QC)
+	articlesHandler := httpapi.NewArticlesHandler(pool, queries).
+		WithQCConfig(cfg.QC).
+		WithPublisher(publisher.NewWebhookPublisher(cfg.Publisher))
 	presetsHandler := httpapi.NewPresetsHandler(pool, queries)
 	contextsHandler := httpapi.NewContextsHandler(queries)
 	statsHandler := httpapi.NewStatsHandler(queries, cfg)

@@ -16,16 +16,49 @@ type Result struct {
 }
 
 // IsBlockedIP reports whether ip is non-routable / private / loopback / link-local / multicast.
+var extraBlockedCIDRs = func() []*net.IPNet {
+	cidrs := []string{
+		"100.64.0.0/10",      // CGNAT / Shared Address Space (RFC 6598, e.g. Tailscale/cloud VPCs)
+		"192.0.0.0/24",       // IETF Protocol Assignments
+		"192.0.2.0/24",       // TEST-NET-1
+		"198.18.0.0/15",      // Benchmarking (RFC 2544)
+		"198.51.100.0/24",    // TEST-NET-2
+		"203.0.113.0/24",     // TEST-NET-3
+		"240.0.0.0/4",        // Reserved for future use
+		"255.255.255.255/32", // Limited broadcast
+		"100::/64",           // Discard-Only IPv6
+		"2001:db8::/32",      // IPv6 documentation
+	}
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		if _, network, err := net.ParseCIDR(c); err == nil {
+			out = append(out, network)
+		}
+	}
+	return out
+}()
+
 func IsBlockedIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
-	return ip.IsLoopback() ||
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() ||
 		ip.IsPrivate() ||
 		ip.IsLinkLocalUnicast() ||
 		ip.IsLinkLocalMulticast() ||
 		ip.IsMulticast() ||
-		ip.IsUnspecified()
+		ip.IsUnspecified() {
+		return true
+	}
+	for _, network := range extraBlockedCIDRs {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func Normalize(ctx context.Context, rawURL string) (*Result, error) {
@@ -71,6 +104,20 @@ func Normalize(ctx context.Context, rawURL string) (*Result, error) {
 	hostname := u.Hostname()
 	if hostname == "" {
 		return nil, fmt.Errorf("hostname is empty")
+	}
+
+	if literalIP := net.ParseIP(hostname); literalIP != nil {
+		if IsBlockedIP(literalIP) {
+			return nil, fmt.Errorf("restricted address: %s", literalIP)
+		}
+		host := literalIP.String()
+		if literalIP.To4() == nil {
+			host = "[" + host + "]"
+		}
+		return &Result{
+			URL:  scheme + "://" + host,
+			Host: literalIP.String(),
+		}, nil
 	}
 
 	asciiHost, err := idna.Lookup.ToASCII(hostname)

@@ -58,9 +58,16 @@ type rpcError struct {
 }
 
 // ServeStdio reads newline-delimited JSON-RPC 2.0 messages from in and writes responses to out.
+// Requests (other than initialize and parse errors) are handled concurrently with bounded
+// parallelism so a slow API call does not head-of-line block ping or fast requests.
 func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), 10*1024*1024)
+
+	const maxConcurrent = 8
+	sem := make(chan struct{}, maxConcurrent)
+	var wg sync.WaitGroup
+	defer wg.Wait()
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -75,6 +82,7 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 		if err := json.Unmarshal(line, &req); err != nil {
 			_ = s.send(out, rpcResponse{
 				JSONRPC: "2.0",
+				ID:      json.RawMessage("null"),
 				Error:   &rpcError{Code: -32700, Message: "parse error: " + err.Error()},
 			})
 			continue
@@ -85,10 +93,33 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 			continue
 		}
 
-		resp := s.handleRequest(ctx, req)
-		if err := s.send(out, resp); err != nil {
-			return err
+		if req.Method == "initialize" {
+			if err := s.send(out, s.handleRequest(ctx, req)); err != nil {
+				return err
+			}
+			continue
 		}
+
+		// Copy raw fields because scanner reuses its internal byte slice on the next iteration.
+		reqCopy := rpcRequest{
+			JSONRPC: req.JSONRPC,
+			ID:      append(json.RawMessage(nil), req.ID...),
+			Method:  req.Method,
+			Params:  append(json.RawMessage(nil), req.Params...),
+		}
+
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+
+		wg.Add(1)
+		go func(r rpcRequest) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			_ = s.send(out, s.handleRequest(ctx, r))
+		}(reqCopy)
 	}
 
 	return scanner.Err()
@@ -113,8 +144,11 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) rpcResponse 
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
-		if len(req.Params) > 0 && json.Unmarshal(req.Params, &p) == nil && p.ProtocolVersion != "" {
-			proto = p.ProtocolVersion
+		if len(req.Params) > 0 && json.Unmarshal(req.Params, &p) == nil {
+			switch p.ProtocolVersion {
+			case "2024-11-05", "2025-03-26":
+				proto = p.ProtocolVersion
+			}
 		}
 		return rpcResponse{
 			JSONRPC: "2.0",
@@ -253,7 +287,7 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) rpcResponse 
 }
 
 func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMessage) (string, bool) {
-	if len(rawArgs) == 0 {
+	if trimmed := bytes.TrimSpace(rawArgs); len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		rawArgs = []byte("{}")
 	}
 
@@ -294,6 +328,55 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		return prettyRaw(body), false
 
+	case "update_brand_context":
+		var args struct {
+			ContextID int64  `json:"context_id"`
+			Name      string `json:"name"`
+			Category  string `json:"category"`
+			Content   string `json:"content"`
+			SiteID    *int64 `json:"site_id,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.ContextID <= 0 {
+			return "context_id (> 0), name, category, and content are required", true
+		}
+		payload := map[string]any{
+			"name":     args.Name,
+			"category": args.Category,
+			"content":  args.Content,
+		}
+		if args.SiteID != nil {
+			payload["site_id"] = args.SiteID
+		}
+		body, err := s.doAPI(ctx, http.MethodPut, fmt.Sprintf("/api/v1/contexts/%d", args.ContextID), payload, nil)
+		if err != nil {
+			return err.Error(), true
+		}
+		return prettyRaw(body), false
+
+	case "delete_brand_context":
+		var args struct {
+			ContextID int64 `json:"context_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.ContextID <= 0 {
+			return "context_id (> 0) is required", true
+		}
+		if _, err := s.doAPI(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/contexts/%d", args.ContextID), nil, nil); err != nil {
+			return err.Error(), true
+		}
+		return prettyJSON(map[string]any{"deleted": true, "context_id": args.ContextID}), false
+
+	case "delete_job":
+		var args struct {
+			JobID int64 `json:"job_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.JobID <= 0 {
+			return "job_id (> 0) is required", true
+		}
+		if _, err := s.doAPI(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", args.JobID), nil, nil); err != nil {
+			return err.Error(), true
+		}
+		return prettyJSON(map[string]any{"deleted": true, "job_id": args.JobID}), false
+
 	case "create_seo_job":
 		var args struct {
 			URL             string   `json:"url"`
@@ -310,8 +393,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
 			return "Invalid arguments: " + err.Error(), true
 		}
-		if args.ArticlesCount <= 0 {
-			args.ArticlesCount = 3
+		if args.ArticlesCount < 1 || args.ArticlesCount > 20 {
+			return "articles_count must be between 1 and 20", true
 		}
 		payload := map[string]any{
 			"url":              args.URL,
@@ -357,7 +440,9 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Query    string `json:"q"`
 			Limit    int    `json:"limit"`
 		}
-		_ = json.Unmarshal(rawArgs, &args)
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return "Invalid arguments: " + err.Error(), true
+		}
 		qs := url.Values{}
 		if args.Status != "" {
 			qs.Set("status", args.Status)
@@ -392,15 +477,26 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err != nil {
 			return err.Error(), true
 		}
-		artsBody, _ := s.doAPI(ctx, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d/articles", args.JobID), nil, nil)
-		eventsBody, _ := s.doAPI(ctx, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d/events", args.JobID), nil, nil)
+		artsBody, artsErr := s.doAPI(ctx, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d/articles", args.JobID), nil, nil)
+		eventsBody, eventsErr := s.doAPI(ctx, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d/events", args.JobID), nil, nil)
 
-		out := map[string]json.RawMessage{
-			"job":      jobBody,
-			"articles": artsBody,
-			"events":   eventsBody,
+		out := map[string]any{
+			"job": json.RawMessage(jobBody),
 		}
-		return prettyJSON(out), false
+		partialErr := false
+		if artsErr != nil {
+			out["articles_error"] = artsErr.Error()
+			partialErr = true
+		} else {
+			out["articles"] = json.RawMessage(artsBody)
+		}
+		if eventsErr != nil {
+			out["events_error"] = eventsErr.Error()
+			partialErr = true
+		} else {
+			out["events"] = json.RawMessage(eventsBody)
+		}
+		return prettyJSON(out), partialErr
 
 	case "manage_job":
 		var args struct {
@@ -455,7 +551,9 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Limit    int    `json:"limit"`
 			Offset   int    `json:"offset"`
 		}
-		_ = json.Unmarshal(rawArgs, &args)
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return "Invalid arguments: " + err.Error(), true
+		}
 		qs := url.Values{}
 		if args.Query != "" {
 			qs.Set("q", args.Query)
@@ -549,7 +647,10 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			"meta_description": args.MetaDescription,
 			"body":             args.Body,
 		}
-		if len(args.Brief) > 0 {
+		if trimmedBrief := bytes.TrimSpace(args.Brief); len(trimmedBrief) > 0 && !bytes.Equal(trimmedBrief, []byte("null")) {
+			if trimmedBrief[0] != '{' || trimmedBrief[len(trimmedBrief)-1] != '}' || !json.Valid(trimmedBrief) {
+				return "brief must be a JSON object", true
+			}
 			payload["brief"] = args.Brief
 		}
 		if strings.TrimSpace(args.Author) != "" {
@@ -650,6 +751,39 @@ func toolDefinitions() []map[string]any {
 					"content":  map[string]any{"type": "string", "description": "Context text (facts, tone guidelines, disclaimers)"},
 					"site_id":  map[string]any{"type": "integer", "description": "Optional site ID scope (omit for global context)"},
 				},
+			},
+		},
+		{
+			"name":        "update_brand_context",
+			"description": "Update an existing brand context (name, category, content, or optional site_id).",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"context_id", "name", "category", "content"},
+				"properties": map[string]any{
+					"context_id": map[string]any{"type": "integer", "minimum": 1},
+					"name":       map[string]any{"type": "string"},
+					"category":   map[string]any{"type": "string", "enum": []string{"brand_voice", "facts", "products", "restrictions", "custom"}},
+					"content":    map[string]any{"type": "string"},
+					"site_id":    map[string]any{"type": "integer", "description": "Optional site ID scope"},
+				},
+			},
+		},
+		{
+			"name":        "delete_brand_context",
+			"description": "Permanently delete a saved brand context by ID.",
+			"inputSchema": map[string]any{
+				"type":       "object",
+				"required":   []string{"context_id"},
+				"properties": map[string]any{"context_id": map[string]any{"type": "integer", "minimum": 1}},
+			},
+		},
+		{
+			"name":        "delete_job",
+			"description": "Permanently delete a finished (done, failed, or cancelled) job and its cascaded articles/events/keywords. Active jobs must be cancelled first.",
+			"inputSchema": map[string]any{
+				"type":       "object",
+				"required":   []string{"job_id"},
+				"properties": map[string]any{"job_id": map[string]any{"type": "integer", "minimum": 1}},
 			},
 		},
 		{

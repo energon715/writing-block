@@ -87,9 +87,11 @@ go build -o bin/unblo-mcp ./cmd/mcp
 ```
 > Если в `.env` задан `API_KEY`, укажите его же в `UNBLO_API_KEY`.
 
-### Доступные MCP-инструменты (12) и ресурсы (3)
-- **Tools:** `list_presets_and_contexts`, `add_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job` (`approve`/`cancel`/`retry`/`archive`/`unarchive`), `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`, **`get_article_writing_context`**, **`submit_article_draft`** (режим «агент-писатель»: AI-клиент сам пишет статью по семантике Вордстата и фактам сайта и заливает её в Unblo с автоматическим программным QC и снапшотом).
+### Доступные MCP-инструменты (15) и ресурсы (3)
+- **Tools:** `list_presets_and_contexts`, `add_brand_context`, `update_brand_context`, `delete_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job` (`approve`/`cancel`/`retry`/`archive`/`unarchive`), `delete_job`, `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`, **`get_article_writing_context`**, **`submit_article_draft`** (режим «агент-писатель»: AI-клиент сам пишет статью по семантике Вордстата и фактам сайта и заливает её в Unblo с автоматическим программным QC, снапшотом и Webhook-публикацией).
 - **Resources:** `unblo://stats`, `unblo://presets`, `unblo://contexts`.
+
+> При деплое за reverse-proxy (Nginx/Caddy) задайте в серверном `.env` переменную `TRUST_PROXY=true`, чтобы rate limiter считывал реальный IP клиента из `X-Forwarded-For` / `X-Real-IP` (по умолчанию `false` — заголовки игнорируются для защиты от спуфинга).
 
 ## Интеграция с n8n (автоматизация публикаций и расписание)
 В папке [`integrations/n8n/`](./integrations/n8n/README.md) лежит готовый шаблон воркфлоу `unblo-publish-pipeline.json` (импорт в 1 клик): приём статей из Unblo по Webhook (`Idempotency-Key`), фильтрация по `QC >= 7.5`, публикация в CMS / Telegram и автозапуск заданий по расписанию через `POST /api/v1/jobs`.

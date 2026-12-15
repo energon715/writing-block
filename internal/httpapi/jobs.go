@@ -84,11 +84,10 @@ func (h *JobsHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 	if idemKey != "" {
 		existing, err := h.queries.GetJobByIdempotencyKey(r.Context(), pgtype.Text{String: idemKey, Valid: true})
 		if err == nil {
-			estCost := math.Round(float64(existing.ArticlesCount)*h.cfg.LLM.EstimatedCostPerArticle*10000) / 10000
 			RespondJSON(w, http.StatusAccepted, CreateJobResponse{
 				ID:               existing.ID,
 				Status:           existing.Status,
-				EstimatedCostUSD: estCost,
+				EstimatedCostUSD: h.estimateExistingJobCost(existing),
 				StartAfter:       existing.StartAfter.Time,
 				Deduplicated:     true,
 			})
@@ -121,15 +120,6 @@ func (h *JobsHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 		case "ollama", "openai", "codex_cli", "mock":
 		default:
 			RespondError(w, http.StatusBadRequest, "llm_override.provider must be one of: ollama, openai, codex_cli, mock")
-			return
-		}
-	}
-
-	// 2. Global queue protection.
-	if h.cfg.Security.MaxActiveJobs > 0 {
-		activeCount, err := h.queries.CountActiveJobs(r.Context())
-		if err == nil && int(activeCount) >= h.cfg.Security.MaxActiveJobs {
-			RespondError(w, http.StatusTooManyRequests, "queue is full: too many active jobs")
 			return
 		}
 	}
@@ -169,7 +159,41 @@ func (h *JobsHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	// Serialize global queue-capacity and per-site active-job checks to avoid TOCTOU races.
+	if _, err := tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(8842101)"); err != nil {
+		RespondError(w, http.StatusInternalServerError, "database lock error")
+		return
+	}
+
 	qtx := h.queries.WithTx(tx)
+
+	// Re-check Idempotency-Key inside the serialized transaction so concurrent
+	// retries with the same key cleanly return the created job instead of 409/429/500.
+	if idemKey != "" {
+		if existing, err := qtx.GetJobByIdempotencyKey(r.Context(), pgtype.Text{String: idemKey, Valid: true}); err == nil {
+			RespondJSON(w, http.StatusAccepted, CreateJobResponse{
+				ID:               existing.ID,
+				Status:           existing.Status,
+				EstimatedCostUSD: h.estimateExistingJobCost(existing),
+				StartAfter:       existing.StartAfter.Time,
+				Deduplicated:     true,
+			})
+			return
+		}
+	}
+
+	// Global queue protection (checked atomically under the transaction advisory lock).
+	if h.cfg.Security.MaxActiveJobs > 0 {
+		activeCount, err := qtx.CountActiveJobs(r.Context())
+		if err != nil {
+			RespondError(w, http.StatusInternalServerError, "count active jobs error")
+			return
+		}
+		if int(activeCount) >= h.cfg.Security.MaxActiveJobs {
+			RespondError(w, http.StatusTooManyRequests, "queue is full: too many active jobs")
+			return
+		}
+	}
 
 	siteID, err := qtx.UpsertSite(r.Context(), db.UpsertSiteParams{
 		Host: result.Host,
@@ -178,22 +202,6 @@ func (h *JobsHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, "upsert site error")
 		return
-	}
-
-	// Re-check Idempotency-Key inside the serialized site transaction so concurrent
-	// retries with the same key cleanly return the created job instead of 409/500.
-	if idemKey != "" {
-		if existing, err := qtx.GetJobByIdempotencyKey(r.Context(), pgtype.Text{String: idemKey, Valid: true}); err == nil {
-			estCost := math.Round(float64(existing.ArticlesCount)*h.cfg.LLM.EstimatedCostPerArticle*10000) / 10000
-			RespondJSON(w, http.StatusAccepted, CreateJobResponse{
-				ID:               existing.ID,
-				Status:           existing.Status,
-				EstimatedCostUSD: estCost,
-				StartAfter:       existing.StartAfter.Time,
-				Deduplicated:     true,
-			})
-			return
-		}
 	}
 
 	// Prevent concurrent duplicate active jobs for the same site.
@@ -292,17 +300,32 @@ func (h *JobsHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	estCost := math.Round(float64(req.ArticlesCount)*h.cfg.LLM.EstimatedCostPerArticle*10000) / 10000
-	if req.LLMOverride != nil && strings.EqualFold(req.LLMOverride.Provider, "ollama") {
-		estCost = 0
-	}
-
 	RespondJSON(w, http.StatusAccepted, CreateJobResponse{
 		ID:               job.ID,
 		Status:           job.Status,
-		EstimatedCostUSD: estCost,
+		EstimatedCostUSD: h.estimateExistingJobCost(job),
 		StartAfter:       job.StartAfter.Time,
 	})
+}
+
+func (h *JobsHandler) estimateExistingJobCost(job db.Job) float64 {
+	provider := strings.ToLower(strings.TrimSpace(h.cfg.LLM.Provider))
+	model := strings.ToLower(strings.TrimSpace(h.cfg.LLM.OpenAIModel))
+	if len(job.LlmConfig) > 0 {
+		var ov worker.JobLLMOverride
+		if json.Unmarshal(job.LlmConfig, &ov) == nil {
+			if p := strings.ToLower(strings.TrimSpace(ov.Provider)); p != "" {
+				provider = p
+			}
+			if m := strings.ToLower(strings.TrimSpace(ov.Model)); m != "" {
+				model = m
+			}
+		}
+	}
+	if provider == "ollama" || provider == "mock" || (provider == "openai" && strings.HasSuffix(model, ":free")) {
+		return 0
+	}
+	return math.Round(float64(job.ArticlesCount)*h.cfg.LLM.EstimatedCostPerArticle*10000) / 10000
 }
 
 func (h *JobsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
@@ -320,7 +343,7 @@ func (h *JobsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	var searchFilter pgtype.Text
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		searchFilter = pgtype.Text{String: q, Valid: true}
+		searchFilter = pgtype.Text{String: escapeLike(q), Valid: true}
 	}
 	archiveMode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("archived")))
 	switch archiveMode {
@@ -560,12 +583,66 @@ func (h *JobsHandler) RetryJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if _, err := tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(8842101)"); err != nil {
+		RespondError(w, http.StatusInternalServerError, "database lock error")
+		return
+	}
 	qtx := h.queries.WithTx(tx)
 
-	// Resume from the farthest already-saved checkpoint so we never redo finished work.
+	current, err := qtx.GetJob(r.Context(), jobID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, "job not found")
+			return
+		}
+		RespondError(w, http.StatusInternalServerError, "get job error")
+		return
+	}
+	if current.Status != "failed" && current.Status != "cancelled" {
+		RespondError(w, http.StatusConflict, "only failed or cancelled jobs can be retried")
+		return
+	}
+
+	hasActive, err := qtx.HasActiveJobForSite(r.Context(), current.SiteID)
+	if err == nil && hasActive {
+		RespondError(w, http.StatusConflict, "an active job for this site is already running; wait or cancel it first")
+		return
+	}
+	if h.cfg.Security.MaxActiveJobs > 0 {
+		activeCount, err := qtx.CountActiveJobs(r.Context())
+		if err == nil && int(activeCount) >= h.cfg.Security.MaxActiveJobs {
+			RespondError(w, http.StatusTooManyRequests, "queue is full: too many active jobs")
+			return
+		}
+	}
+
+	// Resume from the farthest already-saved checkpoint without bypassing require_approval.
 	resumeStatus := "pending"
 	if arts, err := qtx.ListArticlesByJob(r.Context(), jobID); err == nil && len(arts) > 0 {
-		resumeStatus = "generating"
+		approved := !current.RequireApproval
+		if !approved {
+			for _, a := range arts {
+				if a.Status == "brief_ready" || a.Status == "generated" || a.Status == "checked" || a.Status == "published" {
+					approved = true
+					break
+				}
+			}
+			if !approved {
+				if events, err := qtx.ListJobEvents(r.Context(), jobID); err == nil {
+					for _, ev := range events {
+						if ev.EventType == "job_approved" {
+							approved = true
+							break
+						}
+					}
+				}
+			}
+		}
+		if approved {
+			resumeStatus = "generating"
+		} else {
+			resumeStatus = "awaiting_approval"
+		}
 		_ = qtx.ResetArticlesForRetry(r.Context(), jobID)
 	} else if kws, err := qtx.ListKeywordsByJob(r.Context(), jobID); err == nil && len(kws) > 0 {
 		resumeStatus = "planning"
@@ -636,19 +713,29 @@ func (h *JobsHandler) ApproveJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.ArticleIDs) > 0 {
+		arts, err := qtx.ListArticlesByJob(r.Context(), jobID)
+		if err != nil {
+			RespondError(w, http.StatusInternalServerError, "list articles error")
+			return
+		}
+		existing := make(map[int64]bool, len(arts))
+		for _, a := range arts {
+			existing[a.ID] = true
+		}
 		keep := make(map[int64]bool, len(req.ArticleIDs))
 		for _, id := range req.ArticleIDs {
+			if !existing[id] {
+				RespondError(w, http.StatusBadRequest, fmt.Sprintf("article_id %d does not belong to job %d", id, jobID))
+				return
+			}
 			keep[id] = true
 		}
-		arts, err := qtx.ListArticlesByJob(r.Context(), jobID)
-		if err == nil {
-			for _, a := range arts {
-				if !keep[a.ID] {
-					_ = qtx.UpdateArticleStatus(r.Context(), db.UpdateArticleStatusParams{
-						ID:     a.ID,
-						Status: "cancelled",
-					})
-				}
+		for _, a := range arts {
+			if !keep[a.ID] {
+				_ = qtx.UpdateArticleStatus(r.Context(), db.UpdateArticleStatusParams{
+					ID:     a.ID,
+					Status: "cancelled",
+				})
 			}
 		}
 	}

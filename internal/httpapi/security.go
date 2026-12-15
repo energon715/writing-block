@@ -135,13 +135,38 @@ func (rl *RateLimiter) cleanupLoop() {
 	}
 }
 
+const maxRateLimitClients = 10000
+
 func (rl *RateLimiter) getBucket(key string) *clientBucket {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
+	now := time.Now()
 	if b, ok := rl.clients[key]; ok {
-		b.lastSeen = time.Now()
+		b.lastSeen = now
 		return b
+	}
+
+	if len(rl.clients) >= maxRateLimitClients {
+		cutoff := now.Add(-10 * time.Minute)
+		for k, b := range rl.clients {
+			if b.lastSeen.Before(cutoff) {
+				delete(rl.clients, k)
+			}
+		}
+		if len(rl.clients) >= maxRateLimitClients {
+			var oldestKey string
+			var oldestTime time.Time
+			for k, b := range rl.clients {
+				if oldestKey == "" || b.lastSeen.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = b.lastSeen
+				}
+			}
+			if oldestKey != "" {
+				delete(rl.clients, oldestKey)
+			}
+		}
 	}
 
 	writeBurst := rl.writeRPM / 3
@@ -156,7 +181,7 @@ func (rl *RateLimiter) getBucket(key string) *clientBucket {
 	b := &clientBucket{
 		writeLimiter: rate.NewLimiter(rate.Limit(float64(rl.writeRPM)/60.0), writeBurst),
 		readLimiter:  rate.NewLimiter(rate.Limit(float64(rl.readRPM)/60.0), readBurst),
-		lastSeen:     time.Now(),
+		lastSeen:     now,
 	}
 	rl.clients[key] = b
 	return b

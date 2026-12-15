@@ -224,9 +224,29 @@ export function CoreView({
     }
   }
 
-  function handleExportZIP() {
+  async function handleExportZIP() {
     if (!currentID) return
-    window.open(`/api/v1/jobs/${currentID}/export`, "_blank")
+    try {
+      const headers: Record<string, string> = {}
+      const key = getStoredAPIKey()
+      if (key) headers["X-API-Key"] = key
+      const resp = await fetch(`/api/v1/jobs/${currentID}/export`, { headers })
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`)
+      }
+      const blob = await resp.blob()
+      const objectURL = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = objectURL
+      a.download = `job_${currentID}_articles.zip`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(objectURL)
+    } catch (e) {
+      setActionMsg(e instanceof Error ? `Ошибка экспорта ZIP: ${e.message}` : "Ошибка экспорта ZIP")
+      setTimeout(() => setActionMsg(null), 3500)
+    }
   }
 
   const filteredKeywords = selectedClusterID
