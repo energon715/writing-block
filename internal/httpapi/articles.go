@@ -9,21 +9,31 @@ import (
 	"strings"
 	"time"
 
+	"writing-block/internal/config"
 	"writing-block/internal/db"
+	"writing-block/internal/llm"
+	"writing-block/internal/qc"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pgvector/pgvector-go"
 )
 
 type ArticlesHandler struct {
 	pool    *pgxpool.Pool
 	queries *db.Queries
+	qcCfg   config.QCConfig
 }
 
 func NewArticlesHandler(pool *pgxpool.Pool, queries *db.Queries) *ArticlesHandler {
 	return &ArticlesHandler{pool: pool, queries: queries}
+}
+
+func (h *ArticlesHandler) WithQCConfig(cfg config.QCConfig) *ArticlesHandler {
+	h.qcCfg = cfg
+	return h
 }
 
 type ArticleSummaryResponse struct {
@@ -413,6 +423,375 @@ func (h *ArticlesHandler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		"id":     updated.ID,
 		"job_id": updated.JobID,
 		"status": updated.Status,
+	})
+}
+
+// GetWritingContext returns everything an external AI agent (Gemini/Claude/Cursor via MCP)
+// needs to author an SEO article directly: site facts, Wordstat cluster keywords,
+// brand contexts, editorial requirements, and QC thresholds.
+func (h *ArticlesHandler) GetWritingContext(w http.ResponseWriter, r *http.Request) {
+	articleID, ok := parseIDParam(w, r, "id", "article")
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+	art, err := h.queries.GetArticle(ctx, articleID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, "article not found")
+			return
+		}
+		RespondError(w, http.StatusInternalServerError, "get article error")
+		return
+	}
+
+	job, err := h.queries.GetJob(ctx, art.JobID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "get job error")
+		return
+	}
+
+	site, err := h.queries.GetSite(ctx, job.SiteID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "get site error")
+		return
+	}
+
+	cluster, err := h.queries.GetCluster(ctx, art.ClusterID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "get cluster error")
+		return
+	}
+
+	kwRows, _ := h.queries.ListKeywordsByCluster(ctx, pgtype.Int8{Int64: art.ClusterID, Valid: true})
+	mainKeyword := cluster.Name
+	keywordsOut := make([]map[string]any, 0, len(kwRows))
+	for _, k := range kwRows {
+		if k.IsMain {
+			mainKeyword = k.Phrase
+		}
+		keywordsOut = append(keywordsOut, map[string]any{
+			"phrase":     k.Phrase,
+			"shows":      k.Shows,
+			"freq_group": k.FreqGroup.String,
+			"score":      k.Score.Float32,
+			"is_main":    k.IsMain,
+		})
+	}
+
+	pageRows, _ := h.queries.ListPagesBySite(ctx, job.SiteID)
+	pagesOut := make([]map[string]any, 0, min(len(pageRows), 8))
+	for i, p := range pageRows {
+		if i >= 8 {
+			break
+		}
+		snippet := strings.TrimSpace(p.Content.String)
+		if runes := []rune(snippet); len(runes) > 600 {
+			snippet = string(runes[:600]) + "…"
+		}
+		pagesOut = append(pagesOut, map[string]any{
+			"url":         p.Url,
+			"title":       p.Title.String,
+			"h1":          p.H1.String,
+			"description": p.Description.String,
+			"snippet":     snippet,
+		})
+	}
+
+	ctxRows, _ := h.queries.ListContextsByJob(ctx, job.ID)
+	contextsOut := make([]map[string]any, 0, len(ctxRows))
+	for _, c := range ctxRows {
+		contextsOut = append(contextsOut, map[string]any{
+			"id":       c.ID,
+			"name":     c.Name,
+			"category": c.Category,
+			"content":  c.Content,
+		})
+	}
+
+	checkerCfg := h.qcCfg
+	if checkerCfg.MinWords <= 0 {
+		checkerCfg.MinWords = 300
+	}
+	if checkerCfg.MaxWords <= 0 {
+		checkerCfg.MaxWords = 3500
+	}
+	if checkerCfg.MaxMetaTitleLen <= 0 {
+		checkerCfg.MaxMetaTitleLen = 60
+	}
+	if checkerCfg.MaxMetaDescLen <= 0 {
+		checkerCfg.MaxMetaDescLen = 160
+	}
+	if checkerCfg.MaxKeywordDensity <= 0 {
+		checkerCfg.MaxKeywordDensity = 0.06
+	}
+
+	RespondJSON(w, http.StatusOK, map[string]any{
+		"article": toArticleDetail(art),
+		"site": map[string]any{
+			"id":    site.ID,
+			"host":  site.Host,
+			"url":   site.Url,
+			"pages": pagesOut,
+		},
+		"cluster": map[string]any{
+			"id":           cluster.ID,
+			"name":         cluster.Name,
+			"intent":       cluster.Intent.String,
+			"score":        cluster.Score.Float32,
+			"main_keyword": mainKeyword,
+			"keywords":     keywordsOut,
+		},
+		"brand_contexts": contextsOut,
+		"requirements":   textPtr(job.Requirements.String, job.Requirements.Valid),
+		"qc_rules": map[string]any{
+			"min_words":           checkerCfg.MinWords,
+			"max_words":           checkerCfg.MaxWords,
+			"max_meta_title_len":  checkerCfg.MaxMetaTitleLen,
+			"max_meta_desc_len":   checkerCfg.MaxMetaDescLen,
+			"max_keyword_density": checkerCfg.MaxKeywordDensity,
+			"require_single_h1":   true,
+			"require_h2_sections": true,
+		},
+	})
+}
+
+type SubmitArticleDraftRequest struct {
+	Title              string          `json:"title"`
+	MetaTitle          string          `json:"meta_title"`
+	MetaDescription    string          `json:"meta_description"`
+	Body               string          `json:"body"`
+	Brief              json.RawMessage `json:"brief,omitempty"`
+	Author             string          `json:"author,omitempty"`
+	SelfScore          *float64        `json:"self_score,omitempty"`
+	SelfSummary        string          `json:"self_summary,omitempty"`
+	CompleteJobIfReady *bool           `json:"complete_job_if_ready,omitempty"`
+}
+
+// SubmitDraft lets an external AI agent (e.g. Gemini/Claude via MCP) or human editor
+// save an authored SEO article directly into Unblo, run goldmark programmatic QC,
+// store a version snapshot, compute its dedup embedding, and optionally finish the job.
+func (h *ArticlesHandler) SubmitDraft(w http.ResponseWriter, r *http.Request) {
+	articleID, ok := parseIDParam(w, r, "id", "article")
+	if !ok {
+		return
+	}
+
+	var req SubmitArticleDraftRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req); err != nil {
+		RespondError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+
+	title := strings.TrimSpace(strings.ReplaceAll(req.Title, "\x00", ""))
+	metaTitle := strings.TrimSpace(strings.ReplaceAll(req.MetaTitle, "\x00", ""))
+	metaDesc := strings.TrimSpace(strings.ReplaceAll(req.MetaDescription, "\x00", ""))
+	body := strings.TrimSpace(strings.ReplaceAll(req.Body, "\x00", ""))
+	author := strings.TrimSpace(strings.ReplaceAll(req.Author, "\x00", ""))
+	if author == "" {
+		author = "external-agent"
+	}
+
+	if title == "" || body == "" {
+		RespondError(w, http.StatusBadRequest, "title and body are required")
+		return
+	}
+	if metaTitle == "" {
+		metaTitle = title
+	}
+	if len(req.Brief) > 0 && !json.Valid(req.Brief) {
+		RespondError(w, http.StatusBadRequest, "brief must be valid JSON")
+		return
+	}
+
+	ctx := r.Context()
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	defer tx.Rollback(ctx)
+	qtx := h.queries.WithTx(tx)
+
+	current, err := qtx.GetArticle(ctx, articleID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, "article not found")
+			return
+		}
+		RespondError(w, http.StatusInternalServerError, "get article error")
+		return
+	}
+
+	cluster, err := qtx.GetCluster(ctx, current.ClusterID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "get cluster error")
+		return
+	}
+
+	mainKeyword := cluster.Name
+	if kws, err := qtx.ListKeywordsByCluster(ctx, pgtype.Int8{Int64: current.ClusterID, Valid: true}); err == nil {
+		for _, k := range kws {
+			if k.IsMain {
+				mainKeyword = k.Phrase
+				break
+			}
+		}
+	}
+	if len(req.Brief) > 0 {
+		var b struct {
+			MainKeyword string `json:"main_keyword"`
+		}
+		if json.Unmarshal(req.Brief, &b) == nil && strings.TrimSpace(b.MainKeyword) != "" {
+			mainKeyword = strings.TrimSpace(b.MainKeyword)
+		}
+	}
+
+	// Preserve existing article body as a snapshot before overwriting.
+	if current.Body.Valid && strings.TrimSpace(current.Body.String) != "" {
+		_, _ = qtx.CreateArticleVersion(ctx, db.CreateArticleVersionParams{
+			ArticleID:       current.ID,
+			Title:           current.Title,
+			MetaTitle:       current.MetaTitle,
+			MetaDescription: current.MetaDescription,
+			Body:            current.Body,
+			Brief:           current.Brief,
+			QcReport:        current.QcReport,
+			Reason:          "before_external_draft",
+		})
+	}
+
+	// Run real goldmark programmatic SEO QC on the submitted article.
+	checker := qc.NewChecker(h.qcCfg, nil)
+	prog := checker.RunProgrammatic(qc.ArticleInput{
+		MainKeyword:     mainKeyword,
+		Title:           title,
+		MetaTitle:       metaTitle,
+		MetaDescription: metaDesc,
+		Body:            body,
+	})
+	report := qc.Report{
+		Passed:       prog.Passed,
+		Programmatic: prog,
+		AllIssues:    append([]string(nil), prog.Issues...),
+	}
+	if req.SelfScore != nil {
+		score := *req.SelfScore
+		if score < 0 {
+			score = 0
+		}
+		if score > 10 {
+			score = 10
+		}
+		summary := strings.TrimSpace(strings.ReplaceAll(req.SelfSummary, "\x00", ""))
+		if summary == "" {
+			summary = fmt.Sprintf("Статья подготовлена внешним агентом (%s) и проверена программным аудитом goldmark.", author)
+		}
+		judgePassed := score >= 6.5 && prog.Passed
+		report.Judge = &qc.JudgeResult{
+			Score:   score,
+			Passed:  judgePassed,
+			Issues:  append([]string(nil), prog.Issues...),
+			Summary: summary,
+		}
+		if !judgePassed {
+			report.Passed = false
+		}
+	}
+
+	qcBytes, _ := json.Marshal(report)
+
+	status := "checked"
+	if !report.Passed {
+		status = "generated"
+	}
+
+	// Compute deterministic 1536-dim embedding so pgvector deduplication tracks this article too.
+	var emb *pgvector.Vector
+	if vecs, err := llm.NewLocalHashEmbedder().Embed(ctx, []string{title + "\n" + body}); err == nil && len(vecs) > 0 {
+		v := pgvector.NewVector(vecs[0])
+		emb = &v
+	}
+
+	var briefBytes []byte
+	if len(req.Brief) > 0 {
+		briefBytes = req.Brief
+	}
+
+	saved, err := qtx.SaveExternalArticleDraft(ctx, db.SaveExternalArticleDraftParams{
+		ID:              articleID,
+		Title:           pgtype.Text{String: title, Valid: true},
+		MetaTitle:       pgtype.Text{String: metaTitle, Valid: true},
+		MetaDescription: pgtype.Text{String: metaDesc, Valid: true},
+		Body:            pgtype.Text{String: body, Valid: true},
+		Brief:           briefBytes,
+		QcReport:        qcBytes,
+		Embedding:       emb,
+		Status:          status,
+	})
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "save article draft error")
+		return
+	}
+
+	_, _ = qtx.CreateArticleVersion(ctx, db.CreateArticleVersionParams{
+		ArticleID:       saved.ID,
+		Title:           saved.Title,
+		MetaTitle:       saved.MetaTitle,
+		MetaDescription: saved.MetaDescription,
+		Body:            saved.Body,
+		Brief:           saved.Brief,
+		QcReport:        saved.QcReport,
+		Reason:          "external_draft:" + author,
+	})
+
+	_, _ = qtx.CreateJobEvent(ctx, db.CreateJobEventParams{
+		JobID:     current.JobID,
+		ArticleID: pgtype.Int8{Int64: articleID, Valid: true},
+		EventType: "external_draft_submitted",
+		Message:   fmt.Sprintf("Внешний агент (%s) сохранил статью #%d (%d слов, QC passed=%v)", author, articleID, prog.WordCount, report.Passed),
+	})
+
+	jobStatus := ""
+	completeIfReady := true
+	if req.CompleteJobIfReady != nil {
+		completeIfReady = *req.CompleteJobIfReady
+	}
+	if job, err := qtx.GetJob(ctx, current.JobID); err == nil {
+		jobStatus = job.Status
+		if completeIfReady && report.Passed && (job.Status == "awaiting_approval" || job.Status == "generating" || job.Status == "pending") {
+			if allArts, err := qtx.ListArticlesByJob(ctx, current.JobID); err == nil && len(allArts) > 0 {
+				allReady := true
+				for _, a := range allArts {
+					if a.Status != "checked" && a.Status != "published" && a.Status != "cancelled" {
+						allReady = false
+						break
+					}
+				}
+				if allReady {
+					if err := qtx.UpdateJobStatus(ctx, db.UpdateJobStatusParams{ID: current.JobID, Status: "done"}); err == nil {
+						jobStatus = "done"
+						_, _ = qtx.CreateJobEvent(ctx, db.CreateJobEventParams{
+							JobID:     current.JobID,
+							EventType: "job_completed",
+							Message:   fmt.Sprintf("Задание #%d завершено после сохранения статьи от %s", current.JobID, author),
+						})
+					}
+				}
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		RespondError(w, http.StatusInternalServerError, "commit error")
+		return
+	}
+
+	RespondJSON(w, http.StatusOK, map[string]any{
+		"article":    toArticleDetail(saved),
+		"qc_report":  report,
+		"job_status": jobStatus,
 	})
 }
 

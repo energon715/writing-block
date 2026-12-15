@@ -195,6 +195,23 @@ SET title = $2,
 WHERE id = $1
 RETURNING *;
 
+-- name: SaveExternalArticleDraft :one
+UPDATE articles
+SET title = $2,
+    meta_title = $3,
+    meta_description = $4,
+    body = $5,
+    brief = COALESCE($6, brief),
+    qc_report = $7,
+    embedding = COALESCE($8, embedding),
+    status = $9,
+    attempts = attempts + 1,
+    regen_feedback = NULL,
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
 -- name: MinArticleDistanceForSite :one
 SELECT COALESCE(MIN(a.embedding <=> $2), 1.0)::float8 AS min_distance
 FROM articles a

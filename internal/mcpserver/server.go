@@ -511,6 +511,65 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		return prettyRaw(body), false
 
+	case "get_article_writing_context":
+		var args struct {
+			ArticleID int64 `json:"article_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.ArticleID <= 0 {
+			return "article_id (> 0) is required", true
+		}
+		body, err := s.doAPI(ctx, http.MethodGet, fmt.Sprintf("/api/v1/articles/%d/context", args.ArticleID), nil, nil)
+		if err != nil {
+			return err.Error(), true
+		}
+		return prettyRaw(body), false
+
+	case "submit_article_draft":
+		var args struct {
+			ArticleID          int64           `json:"article_id"`
+			Title              string          `json:"title"`
+			MetaTitle          string          `json:"meta_title"`
+			MetaDescription    string          `json:"meta_description"`
+			Body               string          `json:"body"`
+			Brief              json.RawMessage `json:"brief,omitempty"`
+			Author             string          `json:"author,omitempty"`
+			SelfScore          *float64        `json:"self_score,omitempty"`
+			SelfSummary        string          `json:"self_summary,omitempty"`
+			CompleteJobIfReady *bool           `json:"complete_job_if_ready,omitempty"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.ArticleID <= 0 {
+			return "article_id (> 0), title, and body are required", true
+		}
+		if strings.TrimSpace(args.Title) == "" || strings.TrimSpace(args.Body) == "" {
+			return "title and body must be non-empty", true
+		}
+		payload := map[string]any{
+			"title":            args.Title,
+			"meta_title":       args.MetaTitle,
+			"meta_description": args.MetaDescription,
+			"body":             args.Body,
+		}
+		if len(args.Brief) > 0 {
+			payload["brief"] = args.Brief
+		}
+		if strings.TrimSpace(args.Author) != "" {
+			payload["author"] = args.Author
+		}
+		if args.SelfScore != nil {
+			payload["self_score"] = *args.SelfScore
+		}
+		if strings.TrimSpace(args.SelfSummary) != "" {
+			payload["self_summary"] = args.SelfSummary
+		}
+		if args.CompleteJobIfReady != nil {
+			payload["complete_job_if_ready"] = *args.CompleteJobIfReady
+		}
+		body, err := s.doAPI(ctx, http.MethodPut, fmt.Sprintf("/api/v1/articles/%d/draft", args.ArticleID), payload, nil)
+		if err != nil {
+			return err.Error(), true
+		}
+		return prettyRaw(body), false
+
 	default:
 		return "unknown tool: " + name, true
 	}
@@ -689,6 +748,35 @@ func toolDefinitions() []map[string]any {
 				"properties": map[string]any{
 					"article_id": map[string]any{"type": "integer"},
 					"feedback":   map[string]any{"type": "string", "description": "Editorial instructions for regeneration"},
+				},
+			},
+		},
+		{
+			"name":        "get_article_writing_context",
+			"description": "Fetch full authoring context for an article (crawled site pages/facts, Wordstat cluster keywords, brand contexts, editorial requirements, and SEO QC thresholds) so the connected AI agent (Gemini/Claude/Cursor) can write or edit the article directly.",
+			"inputSchema": map[string]any{
+				"type":       "object",
+				"required":   []string{"article_id"},
+				"properties": map[string]any{"article_id": map[string]any{"type": "integer"}},
+			},
+		},
+		{
+			"name":        "submit_article_draft",
+			"description": "Save an SEO article written directly by the connected AI agent (Gemini/Claude/Cursor) into Unblo. Automatically snapshots the previous version, runs goldmark programmatic SEO QC (H1/H2, meta lengths, word count, keyword density), stores pgvector dedup embedding, and optionally marks the job done.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"article_id", "title", "body"},
+				"properties": map[string]any{
+					"article_id":            map[string]any{"type": "integer", "description": "Target article ID from get_job_status"},
+					"title":                 map[string]any{"type": "string", "description": "Main H1 article title"},
+					"meta_title":            map[string]any{"type": "string", "description": "SEO meta title (<= 60 chars)"},
+					"meta_description":      map[string]any{"type": "string", "description": "SEO meta description (<= 160 chars)"},
+					"body":                  map[string]any{"type": "string", "description": "Full Markdown article starting with a single # H1 and ## H2 sections"},
+					"brief":                 map[string]any{"type": "object", "description": "Optional SEO brief JSON (main_keyword, secondary_keywords, intent, h2_sections, tone, min_words, max_words)"},
+					"author":                map[string]any{"type": "string", "description": "Author identifier (e.g. gemini-mcp, claude-mcp)"},
+					"self_score":            map[string]any{"type": "number", "minimum": 0, "maximum": 10, "description": "Optional self-review QC score (0..10)"},
+					"self_summary":          map[string]any{"type": "string", "description": "Optional self-review QC summary"},
+					"complete_job_if_ready": map[string]any{"type": "boolean", "description": "Mark parent job as done if all articles are checked/published (default true)"},
 				},
 			},
 		},

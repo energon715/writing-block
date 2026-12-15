@@ -641,6 +641,71 @@ func (q *Queries) RestoreArticleFromVersion(ctx context.Context, arg RestoreArti
 	return i, err
 }
 
+const saveExternalArticleDraft = `-- name: SaveExternalArticleDraft :one
+UPDATE articles
+SET title = $2,
+    meta_title = $3,
+    meta_description = $4,
+    body = $5,
+    brief = COALESCE($6, brief),
+    qc_report = $7,
+    embedding = COALESCE($8, embedding),
+    status = $9,
+    attempts = attempts + 1,
+    regen_feedback = NULL,
+    last_error = NULL,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, job_id, cluster_id, status, brief, title, meta_title, meta_description, body, qc_report, attempts, last_error, embedding, created_at, updated_at, regen_feedback, archived_at
+`
+
+type SaveExternalArticleDraftParams struct {
+	ID              int64               `json:"id"`
+	Title           pgtype.Text         `json:"title"`
+	MetaTitle       pgtype.Text         `json:"meta_title"`
+	MetaDescription pgtype.Text         `json:"meta_description"`
+	Body            pgtype.Text         `json:"body"`
+	Brief           []byte              `json:"brief"`
+	QcReport        []byte              `json:"qc_report"`
+	Embedding       *pgvector_go.Vector `json:"embedding"`
+	Status          string              `json:"status"`
+}
+
+func (q *Queries) SaveExternalArticleDraft(ctx context.Context, arg SaveExternalArticleDraftParams) (Article, error) {
+	row := q.db.QueryRow(ctx, saveExternalArticleDraft,
+		arg.ID,
+		arg.Title,
+		arg.MetaTitle,
+		arg.MetaDescription,
+		arg.Body,
+		arg.Brief,
+		arg.QcReport,
+		arg.Embedding,
+		arg.Status,
+	)
+	var i Article
+	err := row.Scan(
+		&i.ID,
+		&i.JobID,
+		&i.ClusterID,
+		&i.Status,
+		&i.Brief,
+		&i.Title,
+		&i.MetaTitle,
+		&i.MetaDescription,
+		&i.Body,
+		&i.QcReport,
+		&i.Attempts,
+		&i.LastError,
+		&i.Embedding,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RegenFeedback,
+		&i.ArchivedAt,
+	)
+	return i, err
+}
+
 const updateArticleBrief = `-- name: UpdateArticleBrief :exec
 UPDATE articles
 SET brief = $2,

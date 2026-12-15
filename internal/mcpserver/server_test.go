@@ -25,6 +25,10 @@ func TestMCPServer_InitializeToolsAndCall(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":42,"status":"pending","estimated_cost_usd":0.06}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/articles/99":
 			_, _ = w.Write([]byte(`{"id":99,"title":"Тест SEO","body":"# Тест SEO\n\nТекст"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/articles/99/context":
+			_, _ = w.Write([]byte(`{"cluster":{"main_keyword":"3d модель по фото"},"qc_rules":{"max_meta_title_len":60}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/articles/99/draft":
+			_, _ = w.Write([]byte(`{"article":{"id":99,"status":"checked"},"qc_report":{"passed":true},"job_status":"done"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -38,6 +42,8 @@ func TestMCPServer_InitializeToolsAndCall(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_seo_job","arguments":{"url":"https://example.com","articles_count":2,"provider":"mock"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_article","arguments":{"article_id":99}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"unblo://stats"}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_article_writing_context","arguments":{"article_id":99}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"submit_article_draft","arguments":{"article_id":99,"title":"Тест","body":"# Тест\n\n## Раздел\n\nКонтент","author":"gemini-mcp"}}}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -47,8 +53,8 @@ func TestMCPServer_InitializeToolsAndCall(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 5 {
-		t.Fatalf("expected 5 JSON-RPC responses (notification ignored), got %d:\n%s", len(lines), out.String())
+	if len(lines) != 7 {
+		t.Fatalf("expected 7 JSON-RPC responses (notification ignored), got %d:\n%s", len(lines), out.String())
 	}
 
 	// Verify initialize
@@ -57,14 +63,14 @@ func TestMCPServer_InitializeToolsAndCall(t *testing.T) {
 		t.Fatalf("initialize failed: %s", lines[0])
 	}
 
-	// Verify tools/list returned all 10 tools
+	// Verify tools/list returned all 12 tools
 	var r2 struct {
 		Result struct {
 			Tools []map[string]any `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &r2); err != nil || len(r2.Result.Tools) != 10 {
-		t.Fatalf("expected 10 tools, got %d (%s)", len(r2.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &r2); err != nil || len(r2.Result.Tools) != 12 {
+		t.Fatalf("expected 12 tools, got %d (%s)", len(r2.Result.Tools), lines[1])
 	}
 
 	// Verify create_seo_job tool call succeeded
@@ -89,6 +95,14 @@ func TestMCPServer_InitializeToolsAndCall(t *testing.T) {
 	// Verify resources/read unblo://stats
 	if !strings.Contains(lines[4], "daily_budget_usd") {
 		t.Fatalf("unexpected resources/read result: %s", lines[4])
+	}
+
+	// Verify get_article_writing_context and submit_article_draft
+	if !strings.Contains(lines[5], "3d модель по фото") || strings.Contains(lines[5], `"isError":true`) {
+		t.Fatalf("unexpected get_article_writing_context result: %s", lines[5])
+	}
+	if !strings.Contains(lines[6], "checked") || strings.Contains(lines[6], `"isError":true`) {
+		t.Fatalf("unexpected submit_article_draft result: %s", lines[6])
 	}
 }
 

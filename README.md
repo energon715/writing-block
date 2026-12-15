@@ -87,8 +87,8 @@ go build -o bin/unblo-mcp ./cmd/mcp
 ```
 > Если в `.env` задан `API_KEY`, укажите его же в `UNBLO_API_KEY`.
 
-### Доступные MCP-инструменты (10) и ресурсы (3)
-- **Tools:** `list_presets_and_contexts`, `add_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job` (`approve`/`cancel`/`retry`/`archive`/`unarchive`), `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`.
+### Доступные MCP-инструменты (12) и ресурсы (3)
+- **Tools:** `list_presets_and_contexts`, `add_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job` (`approve`/`cancel`/`retry`/`archive`/`unarchive`), `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`, **`get_article_writing_context`**, **`submit_article_draft`** (режим «агент-писатель»: AI-клиент сам пишет статью по семантике Вордстата и фактам сайта и заливает её в Unblo с автоматическим программным QC и снапшотом).
 - **Resources:** `unblo://stats`, `unblo://presets`, `unblo://contexts`.
 
 ## Интеграция с n8n (автоматизация публикаций и расписание)

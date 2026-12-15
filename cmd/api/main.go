@@ -53,7 +53,7 @@ func main() {
 
 	queries := db.New(pool)
 	jobsHandler := httpapi.NewJobsHandler(pool, queries, cfg)
-	articlesHandler := httpapi.NewArticlesHandler(pool, queries)
+	articlesHandler := httpapi.NewArticlesHandler(pool, queries).WithQCConfig(cfg.QC)
 	presetsHandler := httpapi.NewPresetsHandler(pool, queries)
 	contextsHandler := httpapi.NewContextsHandler(queries)
 	statsHandler := httpapi.NewStatsHandler(queries, cfg)
@@ -84,9 +84,11 @@ func main() {
 		r.Get("/jobs/{id}/stream", jobsHandler.StreamProgress)
 		r.Get("/jobs/{id}/articles", articlesHandler.ListByJob)
 
-		// Articles journal (paginated/searchable), detail, snapshots/versions & manual regeneration
+		// Articles journal (paginated/searchable), detail, snapshots/versions, external drafts & manual regeneration
 		r.Get("/articles", articlesHandler.ListJournal)
 		r.Get("/articles/{id}", articlesHandler.GetArticle)
+		r.Get("/articles/{id}/context", articlesHandler.GetWritingContext)
+		r.Put("/articles/{id}/draft", articlesHandler.SubmitDraft)
 		r.Get("/articles/{id}/versions", articlesHandler.ListVersions)
 		r.Post("/articles/{id}/restore/{version}", articlesHandler.RestoreVersion)
 		r.Post("/articles/{id}/regenerate", articlesHandler.Regenerate)
