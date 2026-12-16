@@ -4,25 +4,24 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg text-xs font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full text-xs font-medium disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&>*]:relative [&>*]:z-10",
   {
     variants: {
       variant: {
-        primary:
-          "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]",
+        primary: "liquid-glass-primary liquid-sheen",
+        accent2: "liquid-glass-accent2 liquid-sheen",
         secondary:
-          "border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]",
+          "liquid-glass liquid-glass-interactive liquid-sheen text-[var(--text-primary)]",
         outline:
-          "border border-[var(--border-default)] bg-transparent text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]",
+          "liquid-glass-clear liquid-glass-interactive liquid-sheen text-[var(--text-primary)]",
         ghost:
-          "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
-        destructive:
-          "border border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger-text)] hover:bg-[var(--danger)] hover:text-white",
+          "text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+        destructive: "liquid-glass-danger liquid-sheen",
       },
       size: {
-        sm: "h-8 px-3 text-xs",
-        md: "h-9 px-3.5 text-xs",
-        lg: "h-10 px-4 text-sm",
+        sm: "h-8 px-3.5 text-xs",
+        md: "h-9 px-4 text-xs",
+        lg: "h-10 px-5 text-sm",
         icon: "h-8 w-8 p-0",
       },
     },

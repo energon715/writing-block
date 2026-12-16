@@ -21,7 +21,7 @@ const FREQ_INFO: Record<string, { label: string; title: string; desc: string }> 
 
 export function KeywordsTable({ keywords }: { keywords: KeywordItem[] }) {
   return (
-    <div className="max-h-[560px] overflow-auto rounded-lg border border-[var(--border-default)]">
+    <div className="max-h-[calc(100vh-200px)] overflow-auto rounded-[18px] border border-[var(--border-default)]">
       <table className="w-full text-left text-xs">
         <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--bg-subtle)] font-mono text-[11px] text-[var(--text-secondary)]">
           <tr>
@@ -78,7 +78,7 @@ export function KeywordsTable({ keywords }: { keywords: KeywordItem[] }) {
                   </td>
                   <td className="px-3 py-2 text-center font-mono text-[11px]">
                     <InfoTooltip title={freq.title} description={freq.desc}>
-                      <span className="cursor-help rounded border border-[var(--border-default)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                      <span className="cursor-help rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--text-secondary)]">
                         {freq.label}
                       </span>
                     </InfoTooltip>
@@ -89,7 +89,7 @@ export function KeywordsTable({ keywords }: { keywords: KeywordItem[] }) {
                   <td className="px-3.5 py-2 text-right">
                     {kw.is_main ? (
                       <span
-                        className="rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium"
+                        className="rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium"
                         style={{
                           backgroundColor: "var(--accent-soft)",
                           borderColor: "var(--accent-border)",
@@ -100,7 +100,7 @@ export function KeywordsTable({ keywords }: { keywords: KeywordItem[] }) {
                       </span>
                     ) : kw.is_excluded ? (
                       <span
-                        className="rounded-md border px-2 py-0.5 font-mono text-[10px]"
+                        className="rounded-full border px-2.5 py-0.5 font-mono text-[10px]"
                         style={{
                           backgroundColor: "var(--danger-soft)",
                           borderColor: "var(--danger-border)",
@@ -110,7 +110,7 @@ export function KeywordsTable({ keywords }: { keywords: KeywordItem[] }) {
                         исключён
                       </span>
                     ) : (
-                      <span className="rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                      <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                         доп.
                       </span>
                     )}

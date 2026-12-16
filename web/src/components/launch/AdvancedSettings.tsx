@@ -1,6 +1,7 @@
 import { GlobalStats } from "@/lib/api"
-import { NumberStepper, Select } from "@/components/ui/glass-controls"
-import { cn } from "@/lib/utils"
+import { NumberStepper } from "@/components/ui/glass-controls"
+import { GlassSelect } from "@/components/liquid-glass/glass-select"
+import { Switch } from "@/components/liquid-glass/controls/Switch"
 
 interface AdvancedSettingsProps {
   stats: GlobalStats | null
@@ -66,46 +67,42 @@ export function AdvancedSettings({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-              Провайдер
-            </label>
-            <Select
-              value={provider}
-              onChange={onProviderChange}
-              ariaLabel="LLM-провайдер"
-              options={[
-                {
-                  value: "",
-                  label: `По умолчанию (${stats?.default_provider || "server"})`,
-                  hint: "Основной с автоматическим fallback",
-                },
-                {
-                  value: "openai",
-                  label: "OpenRouter / OpenAI API",
-                  hint: "Внешняя облачная модель",
-                },
-                {
-                  value: "ollama",
-                  label: "Ollama (локальная, $0)",
-                  hint: "Запуск на локальном сервере",
-                },
-                {
-                  value: "codex_cli",
-                  label: "Codex CLI",
-                  hint: "Через локальный бинарник codex",
-                },
-                {
-                  value: "mock",
-                  label: "Mock (тест, $0)",
-                  hint: "Без траты токенов и API-ключей",
-                },
-              ]}
-            />
-          </div>
+          <GlassSelect
+            label="Провайдер"
+            value={provider}
+            onValueChange={onProviderChange}
+            ariaLabel="LLM-провайдер"
+            options={[
+              {
+                value: "",
+                label: `По умолчанию (${stats?.default_provider || "server"})`,
+                hint: "Основной с автоматическим fallback",
+              },
+              {
+                value: "openai",
+                label: "OpenRouter / OpenAI API",
+                hint: "Внешняя облачная модель",
+              },
+              {
+                value: "ollama",
+                label: "Ollama (локальная, $0)",
+                hint: "Запуск на локальном сервере",
+              },
+              {
+                value: "codex_cli",
+                label: "Codex CLI",
+                hint: "Через локальный бинарник codex",
+              },
+              {
+                value: "mock",
+                label: "Mock (тест, $0)",
+                hint: "Без траты токенов и API-ключей",
+              },
+            ]}
+          />
 
           <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+            <label className="mb-1.5 block text-xs text-[var(--text-secondary)]">
               Основная модель
             </label>
             <input
@@ -113,12 +110,12 @@ export function AdvancedSettings({
               value={model}
               onChange={(e) => onModelChange(e.target.value)}
               placeholder="Авто (модель по умолчанию)"
-              className="field h-9 w-full rounded-lg px-3 font-mono text-xs"
+              className="field h-9 w-full rounded-full px-3.5 font-mono text-xs"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+            <label className="mb-1.5 block text-xs text-[var(--text-secondary)]">
               Дешёвая модель (вспомогательные шаги)
             </label>
             <input
@@ -126,7 +123,7 @@ export function AdvancedSettings({
               value={cheapModel}
               onChange={(e) => onCheapModelChange(e.target.value)}
               placeholder="Авто"
-              className="field h-9 w-full rounded-lg px-3 font-mono text-xs"
+              className="field h-9 w-full rounded-full px-3.5 font-mono text-xs"
             />
           </div>
 
@@ -166,7 +163,7 @@ export function AdvancedSettings({
               value={tone}
               onChange={(e) => onToneChange(e.target.value)}
               placeholder="Экспертный, дружелюбный, без канцеляризмов"
-              className="field h-9 w-full rounded-lg px-3 text-xs"
+              className="field h-9 w-full rounded-full px-3.5 text-xs"
             />
           </div>
 
@@ -201,7 +198,7 @@ export function AdvancedSettings({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+            <label className="mb-1.5 block text-xs text-[var(--text-secondary)]">
               Дополнительные требования
             </label>
             <textarea
@@ -209,12 +206,12 @@ export function AdvancedSettings({
               value={requirements}
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder="Например: добавляй таблицы сравнения и практические примеры"
-              className="field w-full rounded-lg p-2.5 text-xs leading-relaxed"
+              className="field w-full rounded-2xl p-3 text-xs leading-relaxed"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+            <label className="mb-1.5 block text-xs text-[var(--text-secondary)]">
               Свои затравки (seeds) для Wordstat
             </label>
             <textarea
@@ -222,7 +219,7 @@ export function AdvancedSettings({
               value={customSeedsRaw}
               onChange={(e) => onCustomSeedsRawChange(e.target.value)}
               placeholder="Через запятую или с новой строки (опционально)"
-              className="field w-full rounded-lg p-2.5 font-mono text-xs leading-relaxed"
+              className="field w-full rounded-2xl p-3 font-mono text-xs leading-relaxed"
             />
           </div>
         </div>
@@ -235,74 +232,32 @@ export function AdvancedSettings({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="surface-subtle flex items-center justify-between gap-3 rounded-lg px-3 py-2.5">
-            <div>
-              <div className="text-xs font-medium text-[var(--text-primary)]">
-                Проверка LLM-судьёй (QC+)
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                Оценка качества и следование брифу после написания
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={enableLLMJudge}
-              aria-label="Проверка LLM-судьёй"
-              onClick={() => onEnableLLMJudgeChange(!enableLLMJudge)}
-              className={cn(
-                "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors",
-                enableLLMJudge ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
-              )}
-            >
-              <span
-                className={cn(
-                  "inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform",
-                  enableLLMJudge ? "translate-x-[18px]" : "translate-x-[3px]"
-                )}
-              />
-            </button>
-          </div>
+          <Switch
+            label="Проверка LLM-судьёй (QC+)"
+            description="Оценка качества и следование брифу после написания"
+            checked={enableLLMJudge}
+            onChange={onEnableLLMJudgeChange}
+            accent="primary"
+          />
 
-          <div className="surface-subtle flex items-center justify-between gap-3 rounded-lg px-3 py-2.5">
-            <div>
-              <div className="text-xs font-medium text-[var(--text-primary)]">
-                Пауза для подтверждения тем
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                Остановиться после кластеризации до генерации текстов
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={requireApproval}
-              aria-label="Пауза для подтверждения тем"
-              onClick={() => onRequireApprovalChange(!requireApproval)}
-              className={cn(
-                "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors",
-                requireApproval ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
-              )}
-            >
-              <span
-                className={cn(
-                  "inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform",
-                  requireApproval ? "translate-x-[18px]" : "translate-x-[3px]"
-                )}
-              />
-            </button>
-          </div>
+          <Switch
+            label="Пауза для подтверждения тем"
+            description="Остановиться после кластеризации до генерации текстов"
+            checked={requireApproval}
+            onChange={onRequireApprovalChange}
+            accent="accent2"
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-[var(--text-secondary)]">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <span>Окно отмены после старта:</span>
-            <Select
+            <GlassSelect
               value={String(undoDelay)}
-              onChange={(v) => onUndoDelayChange(Number(v))}
+              onValueChange={(v) => onUndoDelayChange(Number(v))}
               compact
               direction="up"
-              className="w-[170px]"
+              className="w-[180px]"
               ariaLabel="Окно отмены"
               options={[
                 { value: "0", label: "0 сек (сразу)" },

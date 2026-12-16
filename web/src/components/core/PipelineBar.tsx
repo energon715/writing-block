@@ -19,13 +19,16 @@ export function PipelineBar({ status }: { status: string }) {
       {PIPELINE_STEPS.map((st) => {
         const done = stepIdx > st.idx || status === "done"
         const current = stepIdx === st.idx && active
+        const isDiscovery = st.idx <= 3
         return (
           <div
             key={st.idx}
             className={cn(
-              "flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium",
+              "flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs font-medium",
               current
-                ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                ? isDiscovery
+                  ? "border-[var(--accent-2-border)] bg-[var(--accent-2-soft)] text-[var(--text-primary)]"
+                  : "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
                 : done
                   ? "border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                   : "border-[var(--border-default)] bg-transparent text-[var(--text-muted)]"
@@ -35,7 +38,9 @@ export function PipelineBar({ status }: { status: string }) {
             {current ? (
               <span
                 className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: "var(--accent)" }}
+                style={{
+                  backgroundColor: isDiscovery ? "var(--accent-2)" : "var(--accent)",
+                }}
                 aria-label="Выполняется"
               />
             ) : done ? (

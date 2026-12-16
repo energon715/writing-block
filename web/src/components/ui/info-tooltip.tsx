@@ -114,7 +114,7 @@ export function InfoTooltip({
                   ? "translate(-50%, -100%)"
                   : "translate(-50%, 0)",
             }}
-            className="pointer-events-none z-[120] w-[264px] animate-[tooltipFade_120ms_ease-out] rounded-lg border px-3 py-2 text-left shadow-lg"
+            className="pointer-events-none z-[120] w-[264px] animate-[tooltipFade_120ms_ease-out] rounded-2xl border px-3.5 py-2.5 text-left shadow-lg"
           >
             {title && <div className="text-[11px] font-semibold">{title}</div>}
             <p

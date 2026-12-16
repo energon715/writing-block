@@ -1,5 +1,13 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react"
-import { Menu, Undo2, X } from "lucide-react"
+import {
+  BookMarked,
+  FileText,
+  Layers,
+  Menu,
+  Play,
+  Undo2,
+  X,
+} from "lucide-react"
 import {
   api,
   GenerationPreset,
@@ -13,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { UnbloMark, isActiveStatus } from "@/components/UnbloBrand"
 import { Sidebar } from "@/components/layout/Sidebar"
 import { QueuePopover } from "@/components/layout/QueuePopover"
+import { CornerGlow } from "@/components/layout/CornerGlow"
 import { LaunchView } from "@/components/launch/LaunchView"
 
 const CoreView = lazy(() =>
@@ -38,23 +47,47 @@ interface UndoToastState {
 
 const POLL_INTERVAL_MS = 15000
 
-function pageMeta(route: AppRoute): { heading: string; docTitle: string } {
+function pageMeta(route: AppRoute): {
+  heading: string
+  badge?: string
+  docTitle: string
+  icon: typeof Play
+} {
   switch (route.page) {
     case "launch":
-      return { heading: "Запуск", docTitle: "Unblo" }
+      return { heading: "Запуск", docTitle: "Unblo", icon: Play }
     case "jobs":
       return route.jobID
-        ? { heading: `Задание #${route.jobID}`, docTitle: `Unblo — Задание #${route.jobID}` }
-        : { heading: "Ядро и очередь", docTitle: "Unblo — Ядро и очередь" }
+        ? {
+            heading: "Задание",
+            badge: `#${route.jobID}`,
+            docTitle: `Unblo — Задание #${route.jobID}`,
+            icon: Layers,
+          }
+        : {
+            heading: "Ядро и очередь",
+            docTitle: "Unblo — Ядро и очередь",
+            icon: Layers,
+          }
     case "journal":
-      return { heading: "Статьи и журнал", docTitle: "Unblo — Журнал" }
+      return {
+        heading: "Статьи и журнал",
+        docTitle: "Unblo — Журнал",
+        icon: FileText,
+      }
     case "article":
       return {
-        heading: `Статья #${route.articleID}`,
+        heading: "Статья",
+        badge: `#${route.articleID}`,
         docTitle: `Unblo — Статья #${route.articleID}`,
+        icon: FileText,
       }
     case "contexts":
-      return { heading: "Контексты и шаблоны", docTitle: "Unblo — Контексты" }
+      return {
+        heading: "Контексты и шаблоны",
+        docTitle: "Unblo — Контексты",
+        icon: BookMarked,
+      }
   }
 }
 
@@ -94,7 +127,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState)
   }, [])
 
-  const { heading, docTitle } = pageMeta(route)
+  const { heading, badge, docTitle, icon: PageIcon } = pageMeta(route)
   useEffect(() => {
     document.title = docTitle
   }, [docTitle])
@@ -212,7 +245,9 @@ export default function App() {
   const activeJobsCount = jobs.filter((j) => isActiveStatus(j.status)).length
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="relative isolate flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <CornerGlow />
+
       <Sidebar
         route={route}
         onNavigate={navigate}
@@ -225,33 +260,65 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Minimal contextual page header */}
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/90 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col lg:pl-[240px]">
+        {/* Floating liquid-glass header pills over a seamless top fade */}
+        <header className="app-header-fade pointer-events-none sticky top-0 z-30 flex h-[68px] shrink-0 items-center justify-between gap-3 px-4 pt-1 sm:px-5">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Открыть меню"
-              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] lg:hidden"
+              className="liquid-glass liquid-glass-interactive liquid-sheen flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--text-primary)] lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
-            <UnbloMark size={22} className="lg:hidden" />
-            <h1 className="truncate text-sm font-semibold text-[var(--text-primary)] sm:text-base">
-              {heading}
-            </h1>
+
+            <div
+              className={
+                badge
+                  ? "liquid-glass liquid-sheen flex h-10 min-w-0 items-center gap-2 rounded-full pr-2 pl-2"
+                  : "liquid-glass liquid-sheen flex h-10 min-w-0 items-center gap-2 rounded-full pr-4 pl-2"
+              }
+            >
+              <UnbloMark size={22} className="lg:hidden" />
+              <span
+                className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-full lg:inline-flex"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent)",
+                }}
+              >
+                <PageIcon className="h-3.5 w-3.5" />
+              </span>
+              <h1 className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                {heading}
+              </h1>
+              {badge && (
+                <span
+                  className="shrink-0 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium"
+                  style={{
+                    backgroundColor: "var(--accent-2-soft)",
+                    borderColor: "var(--accent-2-border)",
+                    color: "var(--accent-2-text)",
+                  }}
+                >
+                  {badge}
+                </span>
+              )}
+            </div>
           </div>
 
-          <QueuePopover
-            jobs={jobs}
-            onSelectJob={(jobID) => navigate({ page: "jobs", jobID })}
-            onOpenJournal={() => navigate({ page: "journal" })}
-            onArchiveCompleted={handleArchiveCompleted}
-          />
+          <div className="pointer-events-auto shrink-0">
+            <QueuePopover
+              jobs={jobs}
+              onSelectJob={(jobID) => navigate({ page: "jobs", jobID })}
+              onOpenJournal={() => navigate({ page: "journal" })}
+              onArchiveCompleted={handleArchiveCompleted}
+            />
+          </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6">
+        <main className="flex-1 px-4 pt-1 pb-5 sm:px-5">
           <Suspense
             fallback={
               <div className="py-16 text-center text-xs text-[var(--text-muted)]">
@@ -312,7 +379,10 @@ export default function App() {
 
       {/* Non-annoying 5-second Undo Toast after creating a job */}
       {undoToast && (
-        <div className="popover fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-xl px-4 py-3 sm:right-5 sm:bottom-5">
+        <div
+          style={{ transformOrigin: "bottom right" }}
+          className="glass-popover animate-glass-pop fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-[24px] px-4 py-3 sm:right-5 sm:bottom-5"
+        >
           <div className="text-xs">
             <div className="font-semibold text-[var(--text-primary)]">
               Задание #{undoToast.jobID} в очереди

@@ -15,6 +15,10 @@ import {
 import { api, ArticleDetail, ArticleVersion, LLMCallItem } from "@/lib/api"
 import { JobProgressSnapshot, useJobStream } from "@/hooks/useJobStream"
 import { Button } from "@/components/ui/button"
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+} from "@/components/liquid-glass"
 import { StatusBadge } from "@/components/UnbloBrand"
 import { QcSidebar } from "@/components/article/QcSidebar"
 import { cn } from "@/lib/utils"
@@ -182,8 +186,8 @@ export function ArticleView({
 
   if (!articleID) {
     return (
-      <div className="mx-auto max-w-4xl">
-        <div className="surface rounded-xl px-6 py-12 text-center">
+      <div className="w-full">
+        <div className="surface rounded-[24px] px-6 py-10 text-center">
           <p className="text-sm text-[var(--text-secondary)]">
             Статья не выбрана. Откройте любую статью из журнала или очереди заданий.
           </p>
@@ -197,7 +201,7 @@ export function ArticleView({
 
   if (!article && loading) {
     return (
-      <div className="mx-auto max-w-6xl py-16 text-center text-xs text-[var(--text-muted)]">
+      <div className="w-full py-12 text-center text-xs text-[var(--text-muted)]">
         Загрузка статьи #{articleID}...
       </div>
     )
@@ -205,8 +209,8 @@ export function ArticleView({
 
   if (!article) {
     return (
-      <div className="mx-auto max-w-4xl">
-        <div className="surface rounded-xl px-6 py-12 text-center">
+      <div className="w-full">
+        <div className="surface rounded-[24px] px-6 py-10 text-center">
           <p className="text-sm text-[var(--text-secondary)]">
             {loadError || `Статья #${articleID} не найдена.`}
           </p>
@@ -222,27 +226,23 @@ export function ArticleView({
   const descLen = article.meta_description?.length || 0
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="w-full space-y-3">
       {/* Breadcrumb */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onBackToJob(article.job_id)}
-            className="inline-flex cursor-pointer items-center gap-1.5 hover:text-[var(--text-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>К заданию #{article.job_id}</span>
-          </button>
-          <span className="text-[var(--text-muted)]">/</span>
-          <button
-            type="button"
-            onClick={onBackToJournal}
-            className="cursor-pointer hover:text-[var(--text-primary)]"
-          >
-            Журнал
-          </button>
-        </div>
+        <GlassButtonGroup aria-label="Навигация">
+          <GlassButtonGroup material="clear">
+            <GlassButtonGroupItem
+              reveal={`Задание #${article.job_id}`}
+              open
+              onClick={() => onBackToJob(article.job_id)}
+            >
+              <ArrowLeft />
+            </GlassButtonGroupItem>
+            <GlassButtonGroupItem onClick={onBackToJournal}>
+              <span>Журнал</span>
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
+        </GlassButtonGroup>
         <span className="font-mono text-[11px] text-[var(--text-muted)]">
           article #{article.id} · попыток: {article.attempts}
         </span>
@@ -255,7 +255,7 @@ export function ArticleView({
             backgroundColor: "var(--accent-soft)",
             borderColor: "var(--accent-border)",
           }}
-          className="flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs text-[var(--text-primary)]"
+          className="flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs text-[var(--text-primary)]"
         >
           <span className="flex items-center gap-2 font-medium">
             <Loader2
@@ -295,7 +295,7 @@ export function ArticleView({
                 : undefined
           }
           className={cn(
-            "rounded-xl border px-4 py-2 text-xs",
+            "rounded-2xl border px-4 py-2.5 text-xs",
             notice.tone === "neutral" && "surface-subtle text-[var(--text-primary)]"
           )}
         >
@@ -303,69 +303,73 @@ export function ArticleView({
         </div>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-12">
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px]">
         {/* Main content column */}
-        <section className="surface rounded-xl p-5 lg:col-span-8">
+        <section className="surface min-w-0 rounded-[24px] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] pb-3.5">
-            <div className="inline-flex flex-wrap rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-0.5">
-              {[
-                { id: "article" as const, label: "Статья", icon: FileText },
-                { id: "brief" as const, label: "Бриф", icon: ClipboardList },
-                { id: "markdown" as const, label: "Markdown", icon: FileCode2 },
-                {
-                  id: "versions" as const,
-                  label: `Снапшоты (${versions.length})`,
-                  icon: History,
-                },
-              ].map((t) => {
-                const Icon = t.icon
-                const active = tab === t.id
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setTab(t.id)}
-                    className={cn(
-                      "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                      active
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{t.label}</span>
-                  </button>
-                )
-              })}
+            <div className="-mx-3 -my-2 max-w-[calc(100%+1.5rem)] overflow-x-auto px-3 py-2 sm:mx-0 sm:my-0 sm:max-w-none sm:overflow-visible sm:p-0">
+              <GlassButtonGroup aria-label="Режим просмотра">
+                {[
+                  { id: "article" as const, label: "Статья", icon: FileText },
+                  { id: "brief" as const, label: "Бриф", icon: ClipboardList },
+                  { id: "markdown" as const, label: "Markdown", icon: FileCode2 },
+                  {
+                    id: "versions" as const,
+                    label: `Снапшоты (${versions.length})`,
+                    icon: History,
+                  },
+                ].map((t) => {
+                  const Icon = t.icon
+                  const active = tab === t.id
+                  return (
+                    <GlassButtonGroupItem
+                      key={t.id}
+                      active={active}
+                      tone={active ? "accent2" : "default"}
+                      onClick={() => setTab(t.id)}
+                      className="gap-1.5"
+                    >
+                      <Icon />
+                      <span>{t.label}</span>
+                    </GlassButtonGroupItem>
+                  )
+                })}
+              </GlassButtonGroup>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={article.status} />
-              <Button size="sm" variant="outline" onClick={handleCopy}>
-                {copied ? (
-                  <Check
-                    className="h-3.5 w-3.5"
-                    style={{ color: "var(--success-text)" }}
-                  />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                <span>{copied ? "Скопировано" : "Копировать MD"}</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={isInProgress}
-                onClick={() => setShowRegen((v) => !v)}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Перегенерировать</span>
-              </Button>
+
+              <GlassButtonGroup aria-label="Действия со статьёй">
+                <GlassButtonGroup>
+                  <GlassButtonGroupItem
+                    onClick={handleCopy}
+                    reveal={copied ? "Скопировано" : "Копировать"}
+                    open={copied}
+                    className="sm:[--glass-open:1]"
+                  >
+                    {copied ? (
+                      <Check style={{ color: "var(--success-text)" }} />
+                    ) : (
+                      <Copy />
+                    )}
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupItem
+                    disabled={isInProgress}
+                    onClick={() => setShowRegen((v) => !v)}
+                    reveal="Перегенерировать"
+                    active={showRegen}
+                    className="sm:[--glass-open:1]"
+                  >
+                    <RefreshCw />
+                  </GlassButtonGroupItem>
+                </GlassButtonGroup>
+              </GlassButtonGroup>
             </div>
           </div>
 
           {showRegen && (
-            <div className="surface-subtle mt-4 space-y-2.5 rounded-lg p-3.5">
+            <div className="surface-subtle mt-4 space-y-2.5 rounded-2xl p-4">
               <div className="text-xs font-semibold text-[var(--text-primary)]">
                 Перегенерировать статью #{article.id}
               </div>
@@ -377,7 +381,7 @@ export function ArticleView({
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
                 placeholder="Опционально: редакторские правки (например, добавь примеры и сократи вступление)"
-                className="field w-full rounded-lg p-2.5 text-xs"
+                className="field w-full rounded-2xl p-3 text-xs"
               />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="ghost" onClick={() => setShowRegen(false)}>
@@ -397,10 +401,10 @@ export function ArticleView({
 
           {/* SERP Meta strip */}
           {tab === "article" && (
-            <div className="surface-subtle mt-4 space-y-1.5 rounded-lg px-3.5 py-2.5 text-xs">
+            <div className="surface-subtle mt-4 space-y-1.5 rounded-2xl px-4 py-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                  <span className="shrink-0 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
                     TITLE
                   </span>
                   <span className="truncate font-medium text-[var(--text-primary)]">
@@ -419,7 +423,7 @@ export function ArticleView({
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                  <span className="shrink-0 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
                     DESC
                   </span>
                   <span className="truncate text-[var(--text-secondary)]">
@@ -457,7 +461,7 @@ export function ArticleView({
                 {article.brief ? (
                   <>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="surface-subtle rounded-lg p-3.5">
+                      <div className="surface-subtle rounded-2xl p-4">
                         <div className="text-[11px] text-[var(--text-muted)]">
                           Главный ключ
                         </div>
@@ -465,7 +469,7 @@ export function ArticleView({
                           {article.brief.main_keyword || "—"}
                         </div>
                       </div>
-                      <div className="surface-subtle rounded-lg p-3.5">
+                      <div className="surface-subtle rounded-2xl p-4">
                         <div className="text-[11px] text-[var(--text-muted)]">
                           Интент и объём
                         </div>
@@ -476,7 +480,7 @@ export function ArticleView({
                       </div>
                     </div>
 
-                    <div className="surface-subtle rounded-lg p-3.5">
+                    <div className="surface-subtle rounded-2xl p-4">
                       <div className="text-[11px] text-[var(--text-muted)]">
                         Дополнительные ключи
                       </div>
@@ -484,7 +488,7 @@ export function ArticleView({
                         {(article.brief.secondary_keywords || []).map((k, idx) => (
                           <span
                             key={idx}
-                            className="rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                            className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
                           >
                             {k}
                           </span>
@@ -492,7 +496,7 @@ export function ArticleView({
                       </div>
                     </div>
 
-                    <div className="surface-subtle rounded-lg p-3.5">
+                    <div className="surface-subtle rounded-2xl p-4">
                       <div className="text-[11px] text-[var(--text-muted)]">
                         Структура H2
                       </div>
@@ -504,7 +508,7 @@ export function ArticleView({
                     </div>
 
                     {(article.brief.tone || article.brief.target_audience) && (
-                      <div className="surface-subtle rounded-lg p-3.5">
+                      <div className="surface-subtle rounded-2xl p-4">
                         <div className="text-[11px] text-[var(--text-muted)]">
                           Тон и целевая аудитория
                         </div>
@@ -528,7 +532,7 @@ export function ArticleView({
             )}
 
             {tab === "markdown" && (
-              <pre className="surface-subtle overflow-x-auto whitespace-pre-wrap rounded-lg p-4 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
+              <pre className="surface-subtle overflow-x-auto whitespace-pre-wrap rounded-2xl p-4 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
                 {article.body || ""}
               </pre>
             )}
@@ -536,16 +540,16 @@ export function ArticleView({
             {tab === "versions" && (
               <div className="space-y-2.5">
                 {versions.length === 0 ? (
-                  <div className="surface-subtle rounded-lg px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                  <div className="surface-subtle rounded-2xl px-4 py-8 text-center text-xs text-[var(--text-muted)]">
                     Снапшоты создаются автоматически при каждой генерации и
                     перегенерации.
                   </div>
                 ) : (
                   versions.map((v) => (
-                    <div key={v.id} className="surface-subtle rounded-lg p-3.5">
+                    <div key={v.id} className="surface-subtle rounded-2xl p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)]">
+                          <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)]">
                             v{v.version_num}
                           </span>
                           <span className="font-mono text-[11px] text-[var(--text-secondary)]">

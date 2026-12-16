@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react"
-import { Check, ChevronDown, ChevronUp } from "lucide-react"
+import { useEffect, useState } from "react"
+import { ChevronDown, ChevronUp } from "lucide-react"
+import {
+  GlassSelect,
+  type GlassSelectOption,
+} from "@/components/liquid-glass/glass-select"
 import { cn } from "@/lib/utils"
 
-export interface SelectOption {
-  value: string
-  label: string
-  hint?: string
-}
+export type SelectOption = GlassSelectOption
 
 interface SelectProps {
+  label?: string
   value: string
   onChange: (value: string) => void
   options: SelectOption[]
@@ -20,115 +21,8 @@ interface SelectProps {
   ariaLabel?: string
 }
 
-export function Select({
-  value,
-  onChange,
-  options,
-  placeholder = "Выберите...",
-  className,
-  compact = false,
-  align = "left",
-  direction = "down",
-  ariaLabel,
-}: SelectProps) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const selected = options.find((o) => o.value === value)
-
-  useEffect(() => {
-    if (!open) return
-    const handleOutside = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false)
-    }
-    document.addEventListener("mousedown", handleOutside)
-    document.addEventListener("keydown", handleKey)
-    return () => {
-      document.removeEventListener("mousedown", handleOutside)
-      document.removeEventListener("keydown", handleKey)
-    }
-  }, [open])
-
-  return (
-    <div ref={ref} className={cn("relative", className)}>
-      <button
-        type="button"
-        aria-label={ariaLabel}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className={cn(
-          "field flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg text-left text-xs",
-          compact ? "h-8 px-2.5" : "h-9 px-3",
-          open && "border-[var(--accent)]"
-        )}
-      >
-        <span className="truncate font-medium text-[var(--text-primary)]">
-          {selected ? selected.label : placeholder}
-        </span>
-        <ChevronDown
-          className={cn(
-            "h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150",
-            open && "rotate-180 text-[var(--text-primary)]"
-          )}
-        />
-      </button>
-
-      {open && (
-        <div
-          role="listbox"
-          className={cn(
-            "popover absolute z-50 min-w-full overflow-hidden rounded-xl p-1",
-            align === "right" ? "right-0" : "left-0",
-            direction === "up" ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"
-          )}
-        >
-          <div className="max-h-[240px] space-y-0.5 overflow-y-auto">
-            {options.map((opt) => {
-              const active = opt.value === value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  onClick={() => {
-                    onChange(opt.value)
-                    setOpen(false)
-                  }}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
-                    active
-                      ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                  )}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{opt.label}</span>
-                    {opt.hint && (
-                      <span className="block truncate text-[11px] text-[var(--text-muted)]">
-                        {opt.hint}
-                      </span>
-                    )}
-                  </span>
-                  {active && (
-                    <Check
-                      className="h-3.5 w-3.5 shrink-0"
-                      style={{ color: "var(--accent)" }}
-                    />
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  )
+export function Select({ value, onChange, ...rest }: SelectProps) {
+  return <GlassSelect value={value} onValueChange={onChange} {...rest} />
 }
 
 interface NumberStepperProps {
@@ -198,8 +92,8 @@ export function NumberStepper({
   return (
     <div
       className={cn(
-        "field flex items-center justify-between overflow-hidden rounded-lg",
-        size === "lg" ? "h-10 pl-3 pr-1" : "h-9 pl-2.5 pr-1",
+        "field flex items-center justify-between overflow-hidden rounded-full",
+        size === "lg" ? "h-10 pl-4 pr-1.5" : "h-9 pl-3.5 pr-1.5",
         className
       )}
     >
@@ -257,7 +151,7 @@ export function NumberStepper({
           disabled={value >= max}
           onClick={inc}
           aria-label="Увеличить"
-          className="flex h-3.5 w-5 cursor-pointer items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
+          className="flex h-3.5 w-5 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
         >
           <ChevronUp className="h-3 w-3" />
         </button>
@@ -267,7 +161,7 @@ export function NumberStepper({
           disabled={value <= min}
           onClick={dec}
           aria-label="Уменьшить"
-          className="flex h-3.5 w-5 cursor-pointer items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
+          className="flex h-3.5 w-5 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
         >
           <ChevronDown className="h-3 w-3" />
         </button>

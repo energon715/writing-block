@@ -115,7 +115,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="w-full space-y-3">
       {msg && (
         <div
           style={
@@ -131,16 +131,16 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                   color: "var(--danger-text)",
                 }
           }
-          className="rounded-xl border px-4 py-2.5 text-xs"
+          className="rounded-2xl border px-4 py-2.5 text-xs"
         >
           {msg.text}
         </div>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-12">
+      <div className="grid items-start gap-3.5 lg:grid-cols-12">
         {/* Left: Create/Edit context + API key */}
-        <div className="space-y-4 lg:col-span-5">
-          <section className="surface rounded-xl p-5">
+        <div className="space-y-3 lg:sticky lg:top-[72px] lg:col-span-5 xl:col-span-4">
+          <section className="surface rounded-[24px] p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -160,7 +160,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
 
             <form onSubmit={handleSaveContext} className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+                <label className="mb-1.5 block text-xs text-[var(--text-secondary)]">
                   Название
                 </label>
                 <input
@@ -168,12 +168,12 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Например: Факты и тарифы продукта"
-                  className="field h-9 w-full rounded-lg px-3 text-xs"
+                  className="field h-9 w-full rounded-full px-3.5 text-xs"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+                <label className="mb-1.5 block text-xs text-[var(--text-secondary)]">
                   Категория
                 </label>
                 <Select
@@ -185,7 +185,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
               </div>
 
               <div>
-                <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+                <label className="mb-1.5 block text-xs text-[var(--text-secondary)]">
                   Содержимое
                 </label>
                 <textarea
@@ -193,7 +193,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   placeholder="Укажите проверенные факты, цены, стиль обращения, обязательные оговорки или запрещённые формулировки..."
-                  className="field w-full rounded-lg p-3 text-xs leading-relaxed"
+                  className="field w-full rounded-2xl p-3 text-xs leading-relaxed"
                 />
               </div>
 
@@ -219,7 +219,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
             </form>
           </section>
 
-          <section className="surface rounded-xl p-5">
+          <section className="surface rounded-[24px] p-5">
             <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
               <KeyRound className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               <span>Ключ доступа к API (X-API-Key)</span>
@@ -234,7 +234,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
                 placeholder="Опционально"
-                className="field h-9 flex-1 rounded-lg px-3 font-mono text-xs"
+                className="field h-9 flex-1 rounded-full px-3.5 font-mono text-xs"
               />
               <Button size="md" variant="secondary" onClick={handleSaveAPIKey}>
                 {keySaved ? (
@@ -254,27 +254,34 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
         </div>
 
         {/* Right: Existing contexts + presets */}
-        <div className="space-y-4 lg:col-span-7">
-          <section className="surface rounded-xl p-5">
+        <div className="space-y-3 lg:col-span-7 xl:col-span-8">
+          <section className="surface rounded-[24px] p-4 sm:p-5">
             <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
               Сохранённые контексты ({contexts.length})
             </h3>
             {contexts.length === 0 ? (
-              <div className="surface-subtle rounded-lg px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+              <div className="surface-subtle rounded-2xl px-4 py-8 text-center text-xs text-[var(--text-muted)]">
                 Контекстов пока нет. Создайте первый слева — он сразу появится в форме
                 запуска.
               </div>
             ) : (
               <div className="space-y-2.5">
                 {contexts.map((c) => (
-                  <div key={c.id} className="surface-subtle rounded-lg p-3.5">
+                  <div key={c.id} className="surface-subtle rounded-2xl p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-semibold text-[var(--text-primary)]">
                             {c.name}
                           </span>
-                          <span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                          <span
+                            className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: "var(--accent-2-soft)",
+                              borderColor: "var(--accent-2-border)",
+                              color: "var(--accent-2-text)",
+                            }}
+                          >
                             {CATEGORY_LABEL[c.category] || c.category}
                           </span>
                         </div>
@@ -309,20 +316,20 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
             )}
           </section>
 
-          <section className="surface rounded-xl p-5">
+          <section className="surface rounded-[24px] p-5">
             <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
               Шаблоны настроек ({presets.length})
             </h3>
             {presets.length === 0 ? (
-              <div className="surface-subtle rounded-lg px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+              <div className="surface-subtle rounded-2xl px-4 py-8 text-center text-xs text-[var(--text-muted)]">
                 Шаблонов пока нет. Сохраните набор параметров на экране «Запуск».
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {presets.map((p) => (
                   <div
                     key={p.id}
-                    className="surface-subtle flex items-start justify-between gap-3 rounded-lg p-3.5"
+                    className="surface-subtle flex items-start justify-between gap-3 rounded-2xl p-4"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -331,7 +338,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                         </span>
                         {p.is_default && (
                           <span
-                            className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                            className="rounded-full border px-2 py-0.5 font-mono text-[10px]"
                             style={{
                               backgroundColor: "var(--accent-soft)",
                               borderColor: "var(--accent-border)",
@@ -342,7 +349,7 @@ export function ContextsView({ contexts, presets, onRefresh }: ContextsViewProps
                           </span>
                         )}
                         {p.llm_provider && (
-                          <span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                          <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                             {p.llm_provider}
                           </span>
                         )}

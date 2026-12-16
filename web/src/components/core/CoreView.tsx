@@ -25,6 +25,10 @@ import {
 } from "@/lib/api"
 import { JobProgressSnapshot, useJobStream } from "@/hooks/useJobStream"
 import { Button } from "@/components/ui/button"
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+} from "@/components/liquid-glass"
 import { StatusBadge, isActiveStatus } from "@/components/UnbloBrand"
 import { PipelineBar } from "@/components/core/PipelineBar"
 import { KeywordsTable } from "@/components/core/KeywordsTable"
@@ -278,11 +282,11 @@ export function CoreView({
   const activeSummary = jobs.find((j) => j.id === currentID)
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="w-full space-y-3">
       {/* Active job selector strip */}
-      <div className="surface flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-2.5">
+      <div className="surface flex flex-wrap items-center justify-between gap-2 rounded-[24px] px-3.5 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-0.5">
-          <span className="shrink-0 text-xs font-medium text-[var(--text-muted)]">
+          <span className="shrink-0 pl-1 text-xs font-medium text-[var(--text-muted)]">
             Актуальные ({jobs.length})
           </span>
           {jobs.length === 0 ? (
@@ -296,9 +300,9 @@ export function CoreView({
                 type="button"
                 onClick={() => onSelectJob(j.id)}
                 className={cn(
-                  "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                  "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-xs transition-colors",
                   j.id === currentID
-                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                    ? "border-[var(--accent-2-border)] bg-[var(--accent-2-soft)] text-[var(--text-primary)]"
                     : "border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 )}
               >
@@ -337,19 +341,19 @@ export function CoreView({
       </div>
 
       {!job ? (
-        <div className="surface rounded-xl px-6 py-14 text-center text-sm text-[var(--text-secondary)]">
+        <div className="surface rounded-[24px] px-6 py-14 text-center text-sm text-[var(--text-secondary)]">
           Выберите задание из списка выше или запустите новое в разделе «Запуск».
         </div>
       ) : (
         <>
           {/* Job Header & Pipeline */}
-          <section className="surface space-y-4 rounded-xl p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <section className="surface space-y-3 rounded-[24px] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-base font-semibold text-[var(--text-primary)]">
                   {activeSummary?.site_host || `Сайт #${job.site_id}`}
                 </h2>
-                <span className="rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
                   #{job.id}
                 </span>
                 <StatusBadge status={job.status} />
@@ -360,49 +364,67 @@ export function CoreView({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="mr-1 font-mono text-xs text-[var(--text-secondary)]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono text-xs text-[var(--text-secondary)]">
                   {keywords.length} ключей · {clusters.length} кластеров · $
                   {job.total_cost_usd.toFixed(4)}
                 </span>
 
-                <Button size="sm" variant="outline" onClick={() => loadJobData(job.id)}>
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Обновить</span>
-                </Button>
+                <GlassButtonGroup aria-label="Действия с заданием">
+                  <GlassButtonGroup material="clear">
+                    <GlassButtonGroupItem
+                      reveal="Обновить"
+                      aria-label="Обновить"
+                      onClick={() => loadJobData(job.id)}
+                    >
+                      <RefreshCw />
+                    </GlassButtonGroupItem>
+                  </GlassButtonGroup>
 
-                {isActiveStatus(job.status) && (
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    disabled={actionBusy}
-                    onClick={handleCancel}
-                  >
-                    <Square className="h-3 w-3 fill-current" />
-                    <span>{confirmCancel ? "Точно остановить?" : "Остановить"}</span>
-                  </Button>
-                )}
+                  {isActiveStatus(job.status) && (
+                    <GlassButtonGroup>
+                      <GlassButtonGroupItem
+                        tone="danger"
+                        disabled={actionBusy}
+                        onClick={handleCancel}
+                        reveal={confirmCancel ? "Точно остановить?" : "Остановить"}
+                        open={confirmCancel}
+                        className="sm:[--glass-open:1]"
+                      >
+                        <Square className="fill-current" />
+                      </GlassButtonGroupItem>
+                    </GlassButtonGroup>
+                  )}
 
-                {(job.status === "failed" || job.status === "cancelled") && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={actionBusy}
-                    onClick={handleRetry}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Перезапустить</span>
-                  </Button>
-                )}
+                  {(job.status === "failed" || job.status === "cancelled") && (
+                    <GlassButtonGroup>
+                      <GlassButtonGroupItem
+                        tone="primary"
+                        disabled={actionBusy}
+                        onClick={handleRetry}
+                        reveal="Перезапустить"
+                        open
+                      >
+                        <RotateCcw />
+                      </GlassButtonGroupItem>
+                    </GlassButtonGroup>
+                  )}
 
-                {articles.some(
-                  (a) => a.status === "checked" || a.status === "published"
-                ) && (
-                  <Button size="sm" variant="secondary" onClick={handleExportZIP}>
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Экспорт ZIP</span>
-                  </Button>
-                )}
+                  {articles.some(
+                    (a) => a.status === "checked" || a.status === "published"
+                  ) && (
+                    <GlassButtonGroup>
+                      <GlassButtonGroupItem
+                        tone="accent2"
+                        onClick={handleExportZIP}
+                        reveal="Экспорт ZIP"
+                        className="sm:[--glass-open:1]"
+                      >
+                        <Download />
+                      </GlassButtonGroupItem>
+                    </GlassButtonGroup>
+                  )}
+                </GlassButtonGroup>
               </div>
             </div>
 
@@ -415,7 +437,7 @@ export function CoreView({
                   borderColor: "var(--danger-border)",
                   color: "var(--danger-text)",
                 }}
-                className="flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-xs"
+                className="flex items-start gap-2 rounded-2xl border px-4 py-2.5 text-xs"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{job.last_error}</span>
@@ -428,7 +450,7 @@ export function CoreView({
                   backgroundColor: "var(--warning-soft)",
                   borderColor: "var(--warning-border)",
                 }}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3"
               >
                 <div className="text-xs text-[var(--text-primary)]">
                   <strong>Темы готовы к проверке.</strong> Отметьте нужные кластеры и
@@ -448,9 +470,9 @@ export function CoreView({
           </section>
 
           {/* Split view: Clusters/Articles + Keywords/Events/LLM */}
-          <div className="grid items-start gap-4 lg:grid-cols-12">
-            <section className="surface rounded-xl p-4 lg:col-span-4">
-              <div className="mb-3 flex items-center justify-between">
+          <div className="grid items-start gap-3.5 lg:grid-cols-[310px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)]">
+            <section className="surface flex min-w-0 flex-col overflow-hidden rounded-[24px] lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-88px)]">
+              <div className="flex shrink-0 items-center justify-between px-4 pt-3.5 pb-2.5">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   Кластеры и статьи
                 </h3>
@@ -458,16 +480,16 @@ export function CoreView({
                   <button
                     type="button"
                     onClick={() => setSelectedClusterID(null)}
-                    className="cursor-pointer text-xs font-medium text-[var(--accent)] hover:underline"
+                    className="cursor-pointer text-xs font-medium text-[var(--accent-2-text)] hover:underline"
                   >
-                    Показать все ({clusters.length})
+                    Все ({clusters.length})
                   </button>
                 )}
               </div>
 
-              <div className="max-h-[560px] space-y-2 overflow-y-auto pr-0.5">
+              <div className="min-h-0 flex-initial space-y-2 overflow-y-auto px-3.5 pb-3.5">
                 {articles.length === 0 && clusters.length === 0 ? (
-                  <div className="surface-subtle rounded-lg px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                  <div className="surface-subtle rounded-2xl px-4 py-8 text-center text-xs text-[var(--text-muted)]">
                     Кластеры появятся после этапа планирования.
                   </div>
                 ) : (
@@ -483,9 +505,9 @@ export function CoreView({
                           setSelectedClusterID(isSelected ? null : art.cluster_id)
                         }
                         className={cn(
-                          "cursor-pointer rounded-lg border p-3 transition-colors",
+                          "cursor-pointer rounded-2xl border p-3.5 transition-colors",
                           isSelected
-                            ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                            ? "border-[var(--accent-2-border)] bg-[var(--accent-2-soft)]"
                             : "border-[var(--border-default)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]"
                         )}
                       >
@@ -513,7 +535,7 @@ export function CoreView({
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-[var(--text-muted)]">
                                 {cl?.intent && (
-                                  <span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                                  <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--text-secondary)]">
                                     {cl.intent}
                                   </span>
                                 )}
@@ -547,63 +569,61 @@ export function CoreView({
               </div>
             </section>
 
-            <section className="surface rounded-xl p-4 lg:col-span-8">
-              <div className="mb-3 inline-flex flex-wrap rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-0.5">
-                {[
-                  {
-                    id: "keywords" as const,
-                    label: `Ключи Wordstat (${filteredKeywords.length})`,
-                    icon: Hash,
-                  },
-                  {
-                    id: "events" as const,
-                    label: `События (${events.length})`,
-                    icon: Clock,
-                  },
-                  {
-                    id: "llm" as const,
-                    label: `Вызовы LLM (${llmCalls.length})`,
-                    icon: Terminal,
-                  },
-                ].map((tab) => {
-                  const Icon = tab.icon
-                  const active = rightTab === tab.id
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setRightTab(tab.id)}
-                      className={cn(
-                        "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                        active
-                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{tab.label}</span>
-                    </button>
-                  )
-                })}
+            <section className="surface min-w-0 rounded-[24px] p-4">
+              <div className="-mx-3 -mt-2 mb-1.5 max-w-[calc(100%+1.5rem)] overflow-x-auto px-3 py-2 sm:mx-0 sm:mt-0 sm:mb-3.5 sm:max-w-none sm:overflow-visible sm:p-0">
+                <GlassButtonGroup aria-label="Разделы задания">
+                  {[
+                    {
+                      id: "keywords" as const,
+                      label: `Ключи Wordstat (${filteredKeywords.length})`,
+                      icon: Hash,
+                    },
+                    {
+                      id: "events" as const,
+                      label: `События (${events.length})`,
+                      icon: Clock,
+                    },
+                    {
+                      id: "llm" as const,
+                      label: `Вызовы LLM (${llmCalls.length})`,
+                      icon: Terminal,
+                    },
+                  ].map((tab) => {
+                    const Icon = tab.icon
+                    const active = rightTab === tab.id
+                    return (
+                      <GlassButtonGroupItem
+                        key={tab.id}
+                        active={active}
+                        tone={active ? "accent2" : "default"}
+                        onClick={() => setRightTab(tab.id)}
+                        className="gap-1.5"
+                      >
+                        <Icon />
+                        <span>{tab.label}</span>
+                      </GlassButtonGroupItem>
+                    )
+                  })}
+                </GlassButtonGroup>
               </div>
 
               {rightTab === "keywords" && <KeywordsTable keywords={filteredKeywords} />}
 
               {rightTab === "events" && (
-                <div className="max-h-[560px] space-y-1.5 overflow-y-auto pr-0.5">
+                <div className="max-h-[calc(100vh-200px)] space-y-2 overflow-y-auto pr-0.5">
                   {events.length === 0 ? (
-                    <div className="surface-subtle rounded-lg px-4 py-10 text-center text-xs text-[var(--text-muted)]">
+                    <div className="surface-subtle rounded-2xl px-4 py-10 text-center text-xs text-[var(--text-muted)]">
                       Событий пока нет.
                     </div>
                   ) : (
                     events.map((ev) => (
                       <div
                         key={ev.id}
-                        className="surface-subtle flex items-start justify-between gap-3 rounded-lg px-3.5 py-2.5 text-xs"
+                        className="surface-subtle flex items-start justify-between gap-3 rounded-2xl px-4 py-2.5 text-xs"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                            <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                               {ev.event_type}
                             </span>
                             {ev.article_id && (
@@ -624,7 +644,7 @@ export function CoreView({
               )}
 
               {rightTab === "llm" && (
-                <div className="max-h-[560px] overflow-auto rounded-lg border border-[var(--border-default)]">
+                <div className="max-h-[calc(100vh-200px)] overflow-auto rounded-[18px] border border-[var(--border-default)]">
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--bg-subtle)] font-mono text-[11px] text-[var(--text-secondary)]">
                       <tr>

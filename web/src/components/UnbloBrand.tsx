@@ -26,16 +26,16 @@ export function UnbloMark({
   )
 }
 
-type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger"
+type BadgeTone = "neutral" | "accent" | "accent2" | "success" | "warning" | "danger"
 
 const STATUS_META: Record<string, { label: string; tone: BadgeTone }> = {
   pending: { label: "В очереди", tone: "neutral" },
-  crawling: { label: "Парсинг", tone: "accent" },
-  collecting_keywords: { label: "Wordstat", tone: "accent" },
-  planning: { label: "Кластеры", tone: "accent" },
+  crawling: { label: "Парсинг", tone: "accent2" },
+  collecting_keywords: { label: "Wordstat", tone: "accent2" },
+  planning: { label: "Кластеры", tone: "accent2" },
   awaiting_approval: { label: "Ждёт апрува", tone: "warning" },
   generating: { label: "Генерация", tone: "accent" },
-  brief_ready: { label: "Бриф готов", tone: "neutral" },
+  brief_ready: { label: "Бриф готов", tone: "accent2" },
   generated: { label: "Черновик", tone: "warning" },
   checked: { label: "QC пройден", tone: "success" },
   published: { label: "Опубликована", tone: "success" },
@@ -54,6 +54,11 @@ const TONE_STYLES: Record<BadgeTone, React.CSSProperties> = {
     backgroundColor: "var(--accent-soft)",
     borderColor: "var(--accent-border)",
     color: "var(--accent)",
+  },
+  accent2: {
+    backgroundColor: "var(--accent-2-soft)",
+    borderColor: "var(--accent-2-border)",
+    color: "var(--accent-2-text)",
   },
   success: {
     backgroundColor: "var(--success-soft)",
@@ -75,6 +80,7 @@ const TONE_STYLES: Record<BadgeTone, React.CSSProperties> = {
 const DOT_COLOR: Record<BadgeTone, string> = {
   neutral: "var(--text-muted)",
   accent: "var(--accent)",
+  accent2: "var(--accent-2)",
   success: "var(--success)",
   warning: "var(--warning)",
   danger: "var(--danger)",
@@ -92,7 +98,7 @@ export function StatusBadge({
     <span
       style={TONE_STYLES[meta.tone]}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
         className
       )}
     >

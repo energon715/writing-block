@@ -4,6 +4,7 @@ import {
   ArchiveRestore,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
   FileText,
   Layers,
   Search,
@@ -11,10 +12,18 @@ import {
 } from "lucide-react"
 import { api, JobSummary, JournalArticleItem } from "@/lib/api"
 import { Button } from "@/components/ui/button"
-import { Select } from "@/components/ui/glass-controls"
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassMenu,
+  GlassMenuContent,
+  GlassMenuItem,
+  GlassMenuSeparator,
+  GlassMenuTrigger,
+  GlassSelect,
+} from "@/components/liquid-glass"
 import { InfoTooltip } from "@/components/ui/info-tooltip"
 import { StatusBadge, isActiveStatus } from "@/components/UnbloBrand"
-import { cn } from "@/lib/utils"
 
 interface JournalViewProps {
   onOpenArticle: (articleID: number) => void
@@ -160,69 +169,39 @@ export function JournalView({
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
-      <section className="surface space-y-3.5 rounded-xl p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-0.5">
-            <button
-              type="button"
+    <div className="w-full space-y-3">
+      <section className="surface rounded-[24px] p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <GlassButtonGroup aria-label="Раздел журнала">
+            <GlassButtonGroupItem
+              active={section === "articles"}
+              tone={section === "articles" ? "accent2" : "default"}
               onClick={() => {
                 setSection("articles")
                 setStatusFilter("")
                 setPage(0)
               }}
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                section === "articles"
-                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              )}
+              className="gap-1.5"
             >
-              <FileText className="h-3.5 w-3.5" />
+              <FileText />
               <span>Статьи</span>
-            </button>
-            <button
-              type="button"
+            </GlassButtonGroupItem>
+            <GlassButtonGroupItem
+              active={section === "jobs"}
+              tone={section === "jobs" ? "accent2" : "default"}
               onClick={() => {
                 setSection("jobs")
                 setStatusFilter("")
                 setPage(0)
               }}
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                section === "jobs"
-                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              )}
+              className="gap-1.5"
             >
-              <Layers className="h-3.5 w-3.5" />
+              <Layers />
               <span>Задания</span>
-            </button>
-          </div>
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {notice && (
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
-                {notice}
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant={confirmClear ? "primary" : "outline"}
-              onClick={handleArchiveCompleted}
-            >
-              <Archive className="h-3.5 w-3.5" />
-              <span>
-                {confirmClear
-                  ? "Точно перенести в архив?"
-                  : "Очистить актуальный список"}
-              </span>
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="field flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-3">
+          <div className="field flex h-9 min-w-[200px] flex-1 items-center gap-2 rounded-full px-3.5">
             <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
             <input
               type="text"
@@ -237,55 +216,67 @@ export function JournalView({
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <Select
-              value={statusFilter}
-              onChange={(v) => {
-                setStatusFilter(v)
-                setPage(0)
-              }}
-              className="w-full sm:w-[165px]"
-              ariaLabel="Фильтр по статусу"
-              options={
-                section === "articles"
-                  ? [
-                      { value: "", label: "Все статусы" },
-                      { value: "checked", label: "QC пройден" },
-                      { value: "published", label: "Опубликована" },
-                      { value: "generated", label: "Черновик" },
-                      { value: "failed", label: "Ошибка" },
-                      { value: "cancelled", label: "Отменена" },
-                    ]
-                  : [
-                      { value: "", label: "Все статусы" },
-                      { value: "done", label: "Готово" },
-                      { value: "generating", label: "Генерация" },
-                      { value: "failed", label: "Ошибка" },
-                      { value: "cancelled", label: "Отменено" },
-                    ]
-              }
-            />
+          <GlassSelect
+            value={statusFilter}
+            onValueChange={(v) => {
+              setStatusFilter(v)
+              setPage(0)
+            }}
+            className="w-[162px]"
+            ariaLabel="Фильтр по статусу"
+            options={
+              section === "articles"
+                ? [
+                    { value: "", label: "Все статусы" },
+                    { value: "checked", label: "QC пройден" },
+                    { value: "published", label: "Опубликована" },
+                    { value: "generated", label: "Черновик" },
+                    { value: "failed", label: "Ошибка" },
+                    { value: "cancelled", label: "Отменена" },
+                  ]
+                : [
+                    { value: "", label: "Все статусы" },
+                    { value: "done", label: "Готово" },
+                    { value: "generating", label: "Генерация" },
+                    { value: "failed", label: "Ошибка" },
+                    { value: "cancelled", label: "Отменено" },
+                  ]
+            }
+          />
 
-            <Select
-              value={archiveFilter}
-              onChange={(v) => {
-                setArchiveFilter(v as "all" | "active" | "archived")
-                setPage(0)
-              }}
-              align="right"
-              className="w-full sm:w-[150px]"
-              ariaLabel="Фильтр по архиву"
-              options={[
-                { value: "all", label: "Все записи" },
-                { value: "active", label: "Актуальные" },
-                { value: "archived", label: "Только архив" },
-              ]}
-            />
-          </div>
+          <GlassSelect
+            value={archiveFilter}
+            onValueChange={(v) => {
+              setArchiveFilter(v as "all" | "active" | "archived")
+              setPage(0)
+            }}
+            align="right"
+            className="w-[148px]"
+            ariaLabel="Фильтр по архиву"
+            options={[
+              { value: "all", label: "Все записи" },
+              { value: "active", label: "Актуальные" },
+              { value: "archived", label: "Только архив" },
+            ]}
+          />
+
+          <Button
+            size="sm"
+            variant={confirmClear ? "primary" : "outline"}
+            onClick={handleArchiveCompleted}
+          >
+            <Archive className="h-3.5 w-3.5" />
+            <span>{confirmClear ? "Точно в архив?" : "Очистить готовые"}</span>
+          </Button>
         </div>
+        {notice && (
+          <div className="mt-2 px-1 text-xs font-medium text-[var(--text-secondary)]">
+            {notice}
+          </div>
+        )}
       </section>
 
-      <section className="surface overflow-hidden rounded-xl">
+      <section className="surface overflow-hidden rounded-[24px]">
         <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-2.5 text-xs text-[var(--text-muted)]">
           <span className="font-mono">
             Найдено: <strong className="text-[var(--text-primary)]">{total}</strong>{" "}
@@ -350,7 +341,7 @@ export function JournalView({
                         onClick={() => onOpenArticle(a.id)}
                         className="cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
                       >
-                        <td className="max-w-[340px] px-4 py-3">
+                        <td className="max-w-[520px] px-4 py-2.5">
                           <div className="truncate font-medium text-[var(--text-primary)]">
                             {a.title || a.cluster_name || `Статья #${a.id}`}
                           </div>
@@ -359,7 +350,7 @@ export function JournalView({
                               #{a.id} · job #{a.job_id}
                             </span>
                             {a.is_archived && (
-                              <span className="rounded border border-[var(--border-default)] bg-[var(--bg-subtle)] px-1.5 py-0.5">
+                              <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5">
                                 архив
                               </span>
                             )}
@@ -450,7 +441,7 @@ export function JournalView({
                             {j.site_host}
                           </span>
                           {j.archived_at && (
-                            <span className="rounded border border-[var(--border-default)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                            <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
                               архив
                             </span>
                           )}
@@ -477,48 +468,56 @@ export function JournalView({
                         {new Date(j.created_at).toLocaleString("ru-RU")}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => onSelectJob(j.id)}
-                          >
-                            Открыть
-                          </Button>
+                        <GlassButtonGroup aria-label={`Действия для задания ${j.id}`}>
+                          <GlassButtonGroup material="clear">
+                            <GlassButtonGroupItem onClick={() => onSelectJob(j.id)}>
+                              <span>Открыть</span>
+                            </GlassButtonGroupItem>
+                          </GlassButtonGroup>
+
                           {!isActiveStatus(j.status) && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleToggleArchiveJob(j)}
-                                title={
-                                  j.archived_at
-                                    ? "Вернуть в актуальные"
-                                    : "Перенести в архив"
-                                }
-                              >
-                                {j.archived_at ? (
-                                  <ArchiveRestore className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Archive className="h-3.5 w-3.5" />
-                                )}
-                                <span>{j.archived_at ? "Вернуть" : "В архив"}</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant={
-                                  confirmDeleteID === j.id ? "destructive" : "ghost"
-                                }
-                                onClick={() => handleDeleteJob(j.id)}
-                                title="Удалить задание навсегда"
-                                aria-label={`Удалить задание ${j.id}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                {confirmDeleteID === j.id && <span>Удалить?</span>}
-                              </Button>
-                            </>
+                            <GlassMenu>
+                              <GlassButtonGroup>
+                                <GlassMenuTrigger asChild>
+                                  <GlassButtonGroupItem
+                                    aria-label="Ещё действия"
+                                    className="px-0"
+                                  >
+                                    <Ellipsis />
+                                  </GlassButtonGroupItem>
+                                </GlassMenuTrigger>
+                              </GlassButtonGroup>
+                              <GlassMenuContent align="end">
+                                <GlassMenuItem onSelect={() => handleToggleArchiveJob(j)}>
+                                  {j.archived_at ? (
+                                    <>
+                                      <ArchiveRestore />
+                                      <span>Вернуть в актуальные</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Archive />
+                                      <span>Перенести в архив</span>
+                                    </>
+                                  )}
+                                </GlassMenuItem>
+                                <GlassMenuSeparator />
+                                <GlassMenuItem
+                                  destructive
+                                  closeOnSelect={confirmDeleteID === j.id}
+                                  onSelect={() => handleDeleteJob(j.id)}
+                                >
+                                  <Trash2 />
+                                  <span>
+                                    {confirmDeleteID === j.id
+                                      ? "Подтвердить удаление"
+                                      : "Удалить навсегда"}
+                                  </span>
+                                </GlassMenuItem>
+                              </GlassMenuContent>
+                            </GlassMenu>
                           )}
-                        </div>
+                        </GlassButtonGroup>
                       </td>
                     </tr>
                   ))

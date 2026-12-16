@@ -75,16 +75,16 @@ export function Sidebar({
 
   const content = (
     <div className="flex h-full flex-col justify-between bg-[var(--bg-surface)]">
-      <div>
+      <div className="flex min-h-0 flex-1 flex-col">
         {/* Brand */}
-        <div className="flex h-14 items-center justify-between border-b border-[var(--border-default)] px-4">
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-[var(--border-default)] px-3.5">
           <button
             type="button"
             onClick={() => go({ page: "launch" })}
             className="flex cursor-pointer items-center gap-2.5 text-left"
           >
-            <UnbloMark size={26} />
-            <span className="text-sm font-semibold tracking-wide text-[var(--text-primary)]">
+            <UnbloMark size={24} />
+            <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
               Unblo
             </span>
           </button>
@@ -92,14 +92,14 @@ export function Sidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Закрыть меню"
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] lg:hidden"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] lg:hidden"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Navigation */}
-        <nav className="space-y-0.5 p-2.5" aria-label="Основная навигация">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-2" aria-label="Основная навигация">
           {navItems.map((item) => {
             const Icon = item.icon
             const active = activePage === item.id
@@ -109,10 +109,10 @@ export function Sidebar({
                 type="button"
                 onClick={() => go(item.target)}
                 className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors",
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-left text-[13px] font-medium transition-colors",
                   active
-                    ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    ? "border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                    : "border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2.5">
@@ -138,7 +138,7 @@ export function Sidebar({
 
       {/* System Status Footer */}
       <div className="space-y-2 border-t border-[var(--border-default)] p-3 text-xs">
-        <div className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-2">
+        <div className="surface-subtle rounded-2xl px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium text-[var(--text-primary)]">
               <span
@@ -168,7 +168,7 @@ export function Sidebar({
             href="/swagger/"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-default)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="liquid-glass liquid-glass-interactive liquid-sheen inline-flex h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium text-[var(--text-primary)] [&>*]:relative [&>*]:z-10"
           >
             <span>Swagger</span>
             <ExternalLink className="h-3 w-3 shrink-0" />
@@ -177,7 +177,7 @@ export function Sidebar({
             type="button"
             onClick={onToggleTheme}
             aria-label="Переключить тему"
-            className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-default)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="liquid-glass liquid-glass-interactive liquid-sheen inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium text-[var(--text-primary)] [&>*]:relative [&>*]:z-10"
           >
             {theme === "dark" ? (
               <>
@@ -198,20 +198,20 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop fixed sidebar */}
-      <aside className="hidden w-[240px] shrink-0 border-r border-[var(--border-default)] lg:block">
-        <div className="sticky top-0 h-screen">{content}</div>
+      {/* Desktop pinned floating sidebar */}
+      <aside className="fixed top-3 bottom-3 left-3 z-40 hidden w-[228px] lg:block">
+        <div className="surface h-full overflow-hidden rounded-[24px]">{content}</div>
       </aside>
 
       {/* Mobile drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-black/60"
+            className="fixed inset-0 bg-black/55 backdrop-blur-xs"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 h-full w-[260px] border-r border-[var(--border-default)]">
+          <aside className="relative z-10 h-full w-[264px] overflow-hidden rounded-r-[26px] border-r border-[var(--border-default)] bg-[var(--bg-surface-solid)] shadow-2xl">
             {content}
           </aside>
         </div>

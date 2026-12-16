@@ -49,7 +49,8 @@ export function QueuePopover({
     <div ref={ref} className="relative">
       <Button
         variant="secondary"
-        size="sm"
+        size="md"
+        className="h-10 px-4"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
@@ -68,8 +69,11 @@ export function QueuePopover({
       </Button>
 
       {open && (
-        <div className="popover absolute top-[calc(100%+8px)] right-0 z-50 w-[min(380px,92vw)] rounded-xl p-3">
-          <div className="mb-2.5 flex items-center justify-between px-1">
+        <div
+          style={{ transformOrigin: "top right" }}
+          className="glass-popover animate-glass-pop absolute top-[calc(100%+10px)] right-0 z-50 w-[min(380px,92vw)] rounded-[24px] p-3"
+        >
+          <div className="mb-2.5 flex items-center justify-between px-1.5">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               Актуальные задания ({jobs.length})
             </span>
@@ -84,7 +88,7 @@ export function QueuePopover({
                   setConfirmClear(false)
                   await onArchiveCompleted()
                 }}
-                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <Archive className="h-3 w-3" />
                 <span>{confirmClear ? "Точно в архив?" : "Очистить готовые"}</span>
@@ -94,7 +98,7 @@ export function QueuePopover({
 
           <div className="max-h-[300px] space-y-1.5 overflow-y-auto">
             {jobs.length === 0 ? (
-              <div className="rounded-lg bg-[var(--bg-subtle)] px-3 py-5 text-center text-xs text-[var(--text-muted)]">
+              <div className="surface-subtle rounded-2xl px-3 py-5 text-center text-xs text-[var(--text-muted)]">
                 Активных заданий нет.
               </div>
             ) : (
@@ -108,7 +112,7 @@ export function QueuePopover({
                       onSelectJob(job.id)
                       setOpen(false)
                     }}
-                    className="w-full cursor-pointer rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+                    className="w-full cursor-pointer rounded-2xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -123,7 +127,7 @@ export function QueuePopover({
                       <StatusBadge status={job.status} />
                     </div>
                     {isActiveStatus(job.status) && (
-                      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
                         <div
                           className="h-full rounded-full transition-all"
                           style={{
@@ -146,7 +150,7 @@ export function QueuePopover({
                 onOpenJournal()
                 setOpen(false)
               }}
-              className="w-full cursor-pointer rounded-lg py-1.5 text-center text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              className="w-full cursor-pointer rounded-2xl py-1.5 text-center text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               Открыть весь журнал →
             </button>
