@@ -62,21 +62,24 @@ cp .env.example .env
 
 ### 2. Запуск всего стека через Docker Compose (рекомендуется)
 ```bash
-make up          # наружу открыт только Nginx (http://localhost:8080)
+make up          # наружу открыт только Nginx (http://localhost:8080); миграции применяются автоматически
 # или для локальной разработки с доступом к Postgres на 127.0.0.1:5432:
 make up-dev
 ```
 
-Применить миграции (если БД чистая):
-```bash
-make db-up && make migrate
-```
-Проверить готовность всех сервисов:
+При старте one-shot контейнер `migrate` автоматически применяет встроенные `goose`-миграции до запуска `api` и `worker`. Проверить готовность всех сервисов:
 ```bash
 curl -s http://localhost:8080/readyz
 ```
 - Веб-интерфейс: `http://localhost:8080`
 - Swagger UI: `http://localhost:8080/swagger/`
+
+### Чек-лист перед публичным деплоем
+1. Задать в `.env` надёжные значения `POSTGRES_PASSWORD`, `INTERNAL_AUTH_TOKEN` (`openssl rand -hex 32`) и `API_KEY` (`openssl rand -hex 24`).
+2. Оставить `APP_ENV=production` (включает JSON-логи и запрещает старт gRPC-сервисов без `INTERNAL_AUTH_TOKEN`).
+3. Ограничить `CORS_ALLOWED_ORIGINS` своим доменом и при необходимости выставить `SWAGGER_ENABLED=false`.
+4. Настроить HTTPS с сертификатом (шаблон в [`deploy/nginx/nginx-tls.conf.example`](./deploy/nginx/nginx-tls.conf.example)) и выставить `PUBLIC_PORT` / `443`.
+5. После выкладки прогнать `WRITE_PACE_SEC=4 ./deploy/scripts/e2e_smoke.sh` (траты на API `$0.00`).
 
 ### 3. Локальный запуск без Docker (in-process или с отдельными gRPC-процессами)
 ```bash

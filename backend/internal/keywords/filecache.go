@@ -24,8 +24,29 @@ type fileCacheEntry struct {
 // own its own cache state without connecting to the core Postgres database.
 type FileCache struct {
 	path    string
+	ttl     time.Duration
 	mu      sync.RWMutex
 	entries map[string]fileCacheEntry
+}
+
+// SetTTL configures automatic pruning of expired entries during writes so the
+// cache file cannot grow unbounded in long-running production deployments.
+func (fc *FileCache) SetTTL(ttl time.Duration) {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	fc.ttl = ttl
+	fc.pruneLocked(time.Now().UTC())
+}
+
+func (fc *FileCache) pruneLocked(now time.Time) {
+	if fc.ttl <= 0 {
+		return
+	}
+	for k, v := range fc.entries {
+		if now.Sub(v.CreatedAt) > fc.ttl {
+			delete(fc.entries, k)
+		}
+	}
 }
 
 // NewFileCache loads an existing cache file if present (or runs purely in memory
@@ -72,9 +93,11 @@ func (fc *FileCache) UpsertWordstatCache(_ context.Context, arg db.UpsertWordsta
 	fc.mu.Lock()
 	defer fc.mu.Unlock()
 
+	now := time.Now().UTC()
+	fc.pruneLocked(now)
 	fc.entries[arg.Seed] = fileCacheEntry{
 		Response:  append(json.RawMessage(nil), arg.Response...),
-		CreatedAt: time.Now().UTC(),
+		CreatedAt: now,
 	}
 	if fc.path == "" {
 		return nil

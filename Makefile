@@ -3,11 +3,11 @@
 help: ## Показать список команд
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-up: ## Собрать и поднять весь стек (nginx + api + worker + crawler + keywords + db)
-	docker compose up -d --build
+up: ## Собрать и поднять весь стек (nginx + migrate + api + worker + crawler + keywords + db)
+	docker compose build api nginx && docker compose up -d
 
 up-dev: ## Поднять весь стек + открыть Postgres на 127.0.0.1:5432 для локальных утилит
-	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml build api nginx && docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 db-up: ## Поднять только Postgres на 127.0.0.1:5432 (для локального go run)
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
@@ -57,6 +57,7 @@ build: ## Собрать бинарники всех сервисов в ./bin/
 	cd backend && go build -o ../bin/unblo-worker ./cmd/worker
 	cd backend && go build -o ../bin/unblo-crawler ./cmd/crawler
 	cd backend && go build -o ../bin/unblo-keywords ./cmd/keywords
+	cd backend && go build -o ../bin/unblo-migrate ./cmd/migrate
 	cd backend && go build -o ../bin/unblo-mcp ./cmd/mcp
 
 run-api: ## Запустить core API локально

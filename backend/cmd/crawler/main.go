@@ -24,6 +24,12 @@ func main() {
 		slog.Error("crawler config load error", "error", err)
 		os.Exit(1)
 	}
+	config.InitLogger(cfg.Env)
+
+	if config.IsProduction(cfg.Env) && cfg.InternalAuthToken == "" {
+		slog.Error("INTERNAL_AUTH_TOKEN is required when APP_ENV=production")
+		os.Exit(1)
+	}
 
 	const maxMsgBytes = 16 * 1024 * 1024
 	srv, hs := grpckit.NewServer(

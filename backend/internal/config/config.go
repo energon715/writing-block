@@ -72,10 +72,13 @@ type HTTPConfig struct {
 	WriteTimeout    time.Duration `env:"HTTP_WRITE_TIMEOUT" envDefault:"30s"`
 	IdleTimeout     time.Duration `env:"HTTP_IDLE_TIMEOUT" envDefault:"60s"`
 	FrontendDistDir string        `env:"FRONTEND_DIST_DIR" envDefault:""`
+	SwaggerEnabled  bool          `env:"SWAGGER_ENABLED" envDefault:"true"`
 }
 
 type DBConfig struct {
-	URL string `env:"DATABASE_URL,required"`
+	URL      string `env:"DATABASE_URL,required"`
+	MaxConns int32  `env:"DB_MAX_CONNS" envDefault:"15"`
+	MinConns int32  `env:"DB_MIN_CONNS" envDefault:"2"`
 }
 
 type WorkerConfig struct {
@@ -84,6 +87,7 @@ type WorkerConfig struct {
 	LockDuration       time.Duration `env:"WORKER_LOCK_DURATION" envDefault:"5m"`
 	LeaseRenewInterval time.Duration `env:"WORKER_LEASE_RENEW_INTERVAL" envDefault:"1m"`
 	MaxTries           int           `env:"WORKER_MAX_ATTEMPTS" envDefault:"3"`
+	HealthAddr         string        `env:"WORKER_HEALTH_ADDR" envDefault:":9190"`
 }
 
 type CrawlerConfig struct {

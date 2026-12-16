@@ -20,7 +20,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -34,18 +33,23 @@ func main() {
 		slog.Error("config load error", "error", err)
 		os.Exit(1)
 	}
+	config.InitLogger(cfg.Env)
 
-	pool, err := pgxpool.New(ctx, cfg.DB.URL)
+	if config.IsProduction(cfg.Env) {
+		if cfg.Security.APIKey == "" {
+			slog.Warn("API_KEY is empty in production; /api/v1/* endpoints are unauthenticated (set API_KEY before exposing publicly)")
+		}
+		if cfg.Security.CORSAllowedOrigins == "*" {
+			slog.Warn("CORS_ALLOWED_ORIGINS is '*' in production; restrict to your domain before exposing publicly")
+		}
+	}
+
+	pool, err := config.NewPGXPool(ctx, cfg.DB)
 	if err != nil {
-		slog.Error("pgx pool create error", "error", err)
+		slog.Error("failed to connect to database", "error", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
-
-	if err := pool.Ping(ctx); err != nil {
-		slog.Error("failed to ping database", "error", err)
-		os.Exit(1)
-	}
 
 	slog.Info("connected to database")
 
@@ -119,11 +123,13 @@ func main() {
 		r.Delete("/contexts/{id}", contextsHandler.Delete)
 	})
 
-	r.Get("/openapi.yaml", httpapi.ServeOpenAPI)
-	r.Get("/swagger", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/swagger/", http.StatusMovedPermanently)
-	})
-	r.Get("/swagger/*", httpapi.ServeSwaggerUI)
+	if cfg.HTTP.SwaggerEnabled {
+		r.Get("/openapi.yaml", httpapi.ServeOpenAPI)
+		r.Get("/swagger", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/swagger/", http.StatusMovedPermanently)
+		})
+		r.Get("/swagger/*", httpapi.ServeSwaggerUI)
+	}
 
 	var crawlerConn, keywordsConn *grpc.ClientConn
 	if cfg.Services.CrawlerGRPCAddr != "" {

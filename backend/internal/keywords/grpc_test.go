@@ -129,4 +129,19 @@ func TestFileCache_Persistence(t *testing.T) {
 	if string(row.Response) != string(payload) || !row.CreatedAt.Valid {
 		t.Fatalf("unexpected reloaded row: %+v", row)
 	}
+
+	// TTL pruning drops expired entries while keeping fresh ones.
+	reloaded.mu.Lock()
+	reloaded.entries["stale"] = fileCacheEntry{
+		Response:  payload,
+		CreatedAt: time.Now().UTC().Add(-2 * time.Hour),
+	}
+	reloaded.mu.Unlock()
+	reloaded.SetTTL(time.Hour)
+	if _, err := reloaded.GetWordstatCache(context.Background(), "stale"); err != pgx.ErrNoRows {
+		t.Fatalf("expected stale entry to be pruned, got %v", err)
+	}
+	if _, err := reloaded.GetWordstatCache(context.Background(), "кофе|r=213"); err != nil {
+		t.Fatalf("expected fresh entry to remain, got %v", err)
+	}
 }

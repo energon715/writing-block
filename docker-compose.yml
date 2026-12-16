@@ -6,6 +6,23 @@ x-backend-build: &backend-build
     dockerfile: Dockerfile
   image: unblo-backend:latest
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &backend-hardening
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  tmpfs:
+    - /tmp:size=64m,noexec,nosuid
+  stop_grace_period: 15s
+  logging: *default-logging
+
 services:
   # Single public entry point: serves React SPA and reverse-proxies /api to core api.
   # No other service publishes ports to the host in the default compose file.
@@ -19,6 +36,22 @@ services:
         condition: service_healthy
     ports:
       - "${PUBLIC_PORT:-8080}:80"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETGID
+      - SETUID
+    tmpfs:
+      - /var/cache/nginx:size=32m
+      - /var/run:size=8m
+      - /tmp:size=16m
+    mem_limit: 128m
+    logging: *default-logging
     networks:
       - edge_net
 
@@ -30,10 +63,15 @@ services:
       - "5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?password error}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_NAME}
     volumes:
       - pg_data:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     networks:
       - data_net
     healthcheck:
@@ -42,13 +80,28 @@ services:
       timeout: 5s
       retries: 10
 
-  # Core HTTP API (jobs, articles, SSE, Swagger, presets/contexts).
-  api:
-    <<: *backend-build
-    restart: unless-stopped
+  # One-shot embedded goose migration runner (idempotent; runs before api & worker).
+  migrate:
+    <<: [*backend-build, *backend-hardening]
+    restart: "no"
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_NAME}?sslmode=disable
+    mem_limit: 128m
+    networks:
+      - data_net
+    entrypoint: ["/usr/local/bin/migrate"]
+
+  # Core HTTP API (jobs, articles, SSE, Swagger, presets/contexts).
+  api:
+    <<: [*backend-build, *backend-hardening]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
       crawler:
         condition: service_healthy
       keywords:
@@ -56,16 +109,20 @@ services:
     env_file:
       - .env
     environment:
+      APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_NAME}?sslmode=disable
       TRUST_PROXY: "true"
       FRONTEND_DIST_DIR: ""
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
       CRAWLER_GRPC_ADDR: crawler:9091
       KEYWORDS_GRPC_ADDR: keywords:9092
-      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:-unblo-internal-dev-token}
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?set INTERNAL_AUTH_TOKEN in .env}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       # Least privilege: Wordstat credentials live exclusively in keywords-svc.
       WORDSTAT_TOKEN: ""
     expose:
       - "8080"
+    mem_limit: 256m
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -76,19 +133,17 @@ services:
     entrypoint: ["/usr/local/bin/api"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1"]
-      interval: 5s
+      interval: 10s
       timeout: 3s
-      retries: 10
+      retries: 6
 
   # Core background pipeline worker (scales horizontally via SKIP LOCKED).
   worker:
-    <<: *backend-build
+    <<: [*backend-build, *backend-hardening]
     restart: unless-stopped
     depends_on:
-      api:
-        condition: service_started
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       crawler:
         condition: service_healthy
       keywords:
@@ -96,12 +151,18 @@ services:
     env_file:
       - .env
     environment:
+      APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_NAME}?sslmode=disable
+      WORKER_HEALTH_ADDR: ":9190"
       CRAWLER_GRPC_ADDR: crawler:9091
       KEYWORDS_GRPC_ADDR: keywords:9092
-      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:-unblo-internal-dev-token}
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?set INTERNAL_AUTH_TOKEN in .env}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       # Least privilege: Wordstat credentials live exclusively in keywords-svc.
       WORDSTAT_TOKEN: ""
+    expose:
+      - "9190"
+    mem_limit: 512m
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -109,17 +170,22 @@ services:
       - data_net
       - egress_net
     entrypoint: ["/usr/local/bin/worker"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9190/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
 
   # Isolated gRPC microservice for crawling untrusted web pages (SSRF-protected).
   # Zero access to Postgres, LLM keys, or Wordstat tokens.
   crawler:
-    <<: *backend-build
+    <<: [*backend-build, *backend-hardening]
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV:-production}
       CRAWLER_GRPC_ADDR_LISTEN: ":9091"
       CRAWLER_HEALTH_ADDR: ":9191"
-      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:-unblo-internal-dev-token}
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?set INTERNAL_AUTH_TOKEN in .env}
       CRAWLER_MAX_PAGES: ${CRAWLER_MAX_PAGES:-30}
       CRAWLER_MAX_BODY_BYTES: ${CRAWLER_MAX_BODY_BYTES:-5242880}
       CRAWLER_TIMEOUT: ${CRAWLER_TIMEOUT:-15s}
@@ -128,27 +194,28 @@ services:
     expose:
       - "9091"
       - "9191"
+    mem_limit: 256m
     networks:
       - internal_net
       - egress_net
     entrypoint: ["/usr/local/bin/crawler"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9191/health >/dev/null || exit 1"]
-      interval: 5s
+      interval: 10s
       timeout: 3s
-      retries: 10
+      retries: 6
 
   # Isolated gRPC microservice for Yandex Wordstat & keyword expansion.
   # Owns WORDSTAT_TOKEN, singleflight coalescing, and its own TTL cache volume.
   # Zero access to the core Postgres database or LLM keys.
   keywords:
-    <<: *backend-build
+    <<: [*backend-build, *backend-hardening]
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV:-production}
       KEYWORDS_GRPC_ADDR_LISTEN: ":9092"
       KEYWORDS_HEALTH_ADDR: ":9192"
-      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:-unblo-internal-dev-token}
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?set INTERNAL_AUTH_TOKEN in .env}
       KEYWORDS_SOURCE: ${KEYWORDS_SOURCE:-mock}
       WORDSTAT_API_URL: ${WORDSTAT_API_URL:-https://searchapi.api.cloud.yandex.net/v2/wordstat/topRequests}
       WORDSTAT_TOKEN: ${WORDSTAT_TOKEN:-}
@@ -163,15 +230,16 @@ services:
     expose:
       - "9092"
       - "9192"
+    mem_limit: 256m
     networks:
       - internal_net
       - egress_net
     entrypoint: ["/usr/local/bin/keywords"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9192/health >/dev/null || exit 1"]
-      interval: 5s
+      interval: 10s
       timeout: 3s
-      retries: 10
+      retries: 6
 
   # Optional local Ollama: `docker compose --profile ollama up -d`
   ollama:
@@ -182,6 +250,7 @@ services:
       - "11434"
     volumes:
       - ollama_data:/root/.ollama
+    logging: *default-logging
     networks:
       - internal_net
 

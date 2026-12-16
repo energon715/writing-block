@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"unblo-service/internal/config"
 	"unblo-service/internal/crawler"
@@ -16,8 +20,6 @@ import (
 	"unblo-service/internal/publisher"
 	"unblo-service/internal/qc"
 	"unblo-service/internal/worker"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -29,18 +31,21 @@ func main() {
 		slog.Error("config load error", "error", err)
 		os.Exit(1)
 	}
+	config.InitLogger(cfg.Env)
 
-	pool, err := pgxpool.New(ctx, cfg.DB.URL)
+	if config.IsProduction(cfg.Env) &&
+		(cfg.Services.CrawlerGRPCAddr != "" || cfg.Services.KeywordsGRPCAddr != "") &&
+		strings.TrimSpace(cfg.Services.InternalAuthToken) == "" {
+		slog.Error("INTERNAL_AUTH_TOKEN is required in production when calling remote gRPC services")
+		os.Exit(1)
+	}
+
+	pool, err := config.NewPGXPool(ctx, cfg.DB)
 	if err != nil {
-		slog.Error("pgx pool create error", "error", err)
+		slog.Error("failed to connect to database", "error", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
-
-	if err := pool.Ping(ctx); err != nil {
-		slog.Error("failed to ping database", "error", err)
-		os.Exit(1)
-	}
 
 	queries := db.New(pool)
 
@@ -125,6 +130,33 @@ func main() {
 		"keywords", keywordsMode,
 	)
 
+	var healthSrv *http.Server
+	if addr := strings.TrimSpace(cfg.Worker.HealthAddr); addr != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+			pCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			w.Header().Set("Content-Type", "application/json")
+			if err := pool.Ping(pCtx); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"status":"degraded","service":"worker"}`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok","service":"worker"}`))
+		})
+		healthSrv = &http.Server{
+			Addr:              addr,
+			Handler:           mux,
+			ReadHeaderTimeout: 3 * time.Second,
+		}
+		go func() {
+			if err := healthSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("worker health server failed", "addr", addr, "error", err)
+			}
+		}()
+	}
+
 	var wg sync.WaitGroup
 	for i := 1; i <= concurrency; i++ {
 		wg.Add(1)
@@ -136,6 +168,11 @@ func main() {
 
 	<-ctx.Done()
 	slog.Info("shutting down workers...")
+	if healthSrv != nil {
+		hCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = healthSrv.Shutdown(hCtx)
+		cancel()
+	}
 	wg.Wait()
 	slog.Info("all workers stopped gracefully")
 }
