@@ -1,87 +1,113 @@
-# Unblo (`writing-block`) — сервис автоматической генерации SEO-статей
+# Unblo (`unblo-service`) — сервис автоматической генерации SEO-статей
 
-Модульный монолит на Go поверх Postgres 17 + `pgvector` с React/Vite веб-интерфейсом.
+Микросервисная система на Go поверх Postgres 17 + `pgvector` с React/Vite веб-интерфейсом, внутренним взаимодействием по **gRPC** и единой точкой входа через **Nginx**.
 
-## Архитектура точек входа (`cmd/`)
-В репозитории 3 бинарника:
-- **`cmd/api` *(обязательная часть ядра)*** — HTTP REST API (`/api/v1/...`), SSE-поток прогресса, OpenAPI/Swagger (`/swagger/`) и раздача собранного фронтенда (`web/dist`).
-- **`cmd/worker` *(обязательная часть ядра)*** — фоновый пул воркеров (`FOR UPDATE SKIP LOCKED`), выполняющий краулинг, сбор Вордстата, кластеризацию, генерацию статей, QC и webhook-публикацию. Без запущенного `worker` задания остаются в очереди `pending`.
-- **`cmd/mcp` *(опциональный CLI-адаптер)*** — локальный MCP stdio JSON-RPC 2.0 сервер (`unblo-mcp`), позволяющий управлять сервисом и писать статьи напрямую из AI-клиентов (Antigravity, Claude Code, Cursor, Codex).
+## Структура репозитория
+```text
+backend/                 # Go-модуль unblo-service
+  cmd/
+    api/                 # Core HTTP REST API, SSE, Swagger, /health, /readyz
+    worker/              # Core пул воркеров (FOR UPDATE SKIP LOCKED + gRPC-клиенты)
+    crawler/             # gRPC-сервис краулинга (SSRF-защита, без доступа к БД/ключам)
+    keywords/            # gRPC-сервис семантики (Wordstat v2, singleflight, TTL-кэш)
+    mcp/                 # Опциональный локальный MCP stdio JSON-RPC 2.0 адаптер
+  proto/                 # .proto контракты (unblo.crawler.v1, unblo.keywords.v1)
+  db/                    # миграции goose и SQL-запросы sqlc
+  internal/              # бизнес-логика, gen/ (protobuf), grpckit/ (interceptors, retry)
+  prompts/               # встроенные шаблоны промптов
+  testdata/              # фикстуры для тестов и mock-режима
+  Dockerfile
+frontend/                # React 19 + Vite + Tailwind v4 SPA
+deploy/
+  nginx/                 # nginx.conf (SPA, reverse proxy, SSE), security headers, Dockerfile
+integrations/n8n/        # готовый воркфлоу для n8n
+docker-compose.yml       # изолированный стек: наружу открыт только Nginx (:8080 -> 80)
+docker-compose.dev.yml   # dev-override: открывает Postgres только на 127.0.0.1:5432
+Makefile                 # быстрые команды (`make help`)
+```
 
-> Быстрые команды собраны в [`Makefile`](./Makefile) (`make help`, `make up`, `make migrate`, `make build`, `make run-api`, `make run-worker`, `make test`, `make test-integration`).
+## Архитектура и изоляция сетей
+```text
+Internet ──▶ [nginx :8080→80]  (единственный открытый порт; SPA static + proxy + SSE)
+                   │ edge_net
+                   ▼
+             [core-api] ◀────── data_net (internal) ──────▶ [postgres + pgvector]
+                   │ (очередь FOR UPDATE SKIP LOCKED)              ▲
+                   ▼                                               │
+             [core-worker] ────────────────────────────────────────┘
+               │       │ internal_net (internal, gRPC + x-internal-token + x-request-id)
+               ▼       ▼
+      [crawler-svc]  [keywords-svc]  ──▶ egress_net (только нужные сервисы)
+```
 
-### Пайплайн генерации
-1. Принимает URL сайта и количество статей через REST API (`POST /api/v1/jobs`).
-2. Краулит сайт (`robots.txt`, `sitemap.xml`, HTML через `goquery`, защита от SSRF на уровне URL и `net.Dialer.Control`).
-3. Извлекает затравки (seeds), расширяет семантическое ядро через **Яндекс.Вордстат API** (или мок-фикстуры), определяет частотность (ВЧ/СЧ/НЧ), интент и score.
-4. Кластеризует ключи по эмбеддингам и отсекает темы-дубли через `pgvector` против страниц сайта и уже написанных статей.
-5. Генерирует бриф (JSON) → статью (Markdown + meta-теги) → проверяет качество (`goldmark` + LLM-судья, одна авто-перегенерация при провале) → отдаёт через API и (опционально) webhook.
+### Почему выделены именно эти сервисы
+- **`nginx` (Edge):** единственный контейнер с `ports:`. Отдаёт `frontend/dist` (`gzip`, `immutable` кэш для `/assets/`, SPA fallback `try_files`), проксирует `/api/`, `/health`, `/readyz`, `/swagger`, `/openapi.yaml` на `api:8080`, отключает буферизацию для **SSE** (`/api/v1/jobs/{id}/stream`) и пробрасывает `X-Request-ID` / `X-Forwarded-For` (`TRUST_PROXY=true`).
+- **`crawler-svc` (`cmd/crawler`, gRPC `:9091`):** единственный сервис, который ходит по произвольным недоверенным URL (`robots.txt`, `sitemap.xml`, HTML, SSRF-защита). Изолирован без доступа к Postgres и API-ключам; в будущем легко заменить на headless Playwright без пересборки ядра.
+- **`keywords-svc` (`cmd/keywords`, gRPC `:9092`):** владеет секретами `WORDSTAT_TOKEN` / `WORDSTAT_FOLDER_ID`, локальным файловым TTL-кэшем (отдельный volume `keywords_cache`, без доступа к основной БД `core`) и `singleflight`-дедупликацией параллельных запросов, чтобы не тратить лишнюю квоту API.
+- **`core-api` + `core-worker` (`cmd/api`, `cmd/worker`):** ядро оркестрации, БД `pgvector`, очередь задач, планирование, LLM-роутер, QC, снапшоты версий и SSE. При пустых `CRAWLER_GRPC_ADDR` / `KEYWORDS_GRPC_ADDR` умеют работать in-process (удобно для локального `go run` и unit-тестов).
+- **Межсервисная надёжность (`internal/grpckit`):** `x-internal-token` (проверка `crypto/subtle`), проброс `x-request-id` (`job-<id>-<step>`), recovery, `slog`-логирование, `grpc.health.v1` + reflection, идемпотентные ретраи на `Unavailable`/`DeadlineExceeded`/`ResourceExhausted` с exponential backoff + jitter и graceful shutdown.
+
+### Сетевая изоляция в Docker Compose
+- В `docker-compose.yml` **ни у одного сервиса кроме `nginx` нет `ports:`** (только `expose:`).
+- `db` находится только в `data_net` (`internal: true`) — без выхода в интернет и недоступна для `crawler` / `keywords` / `nginx`.
+- `crawler` и `keywords` находятся в `internal_net` + `egress_net` — не видят `db` и не получают `DATABASE_URL` / `OPENAI_API_KEY`.
 
 ## Быстрый старт
 
-### 1. База данных и миграции
+### 1. Конфигурация
 ```bash
-docker compose up -d db
-set -a && source .env && set +a
-goose up
+cp .env.example .env
+# Заполните POSTGRES_PASSWORD, INTERNAL_AUTH_TOKEN, при необходимости OPENAI_* и WORDSTAT_*
 ```
 
-### 2. Локальная Ollama (опционально, через Docker)
+### 2. Запуск всего стека через Docker Compose (рекомендуется)
 ```bash
-docker compose --profile ollama up -d
-docker compose exec ollama ollama pull qwen2.5:7b
-docker compose exec ollama ollama pull nomic-embed-text
+make up          # наружу открыт только Nginx (http://localhost:8080)
+# или для локальной разработки с доступом к Postgres на 127.0.0.1:5432:
+make up-dev
 ```
 
-### 3. Внешняя нейронка (OpenAI / OpenRouter / DeepSeek / Gemini)
-Заполните в `.env`:
-```env
-LLM_PROVIDER=ollama
-LLM_FALLBACK_PROVIDERS=openai
-OPENAI_BASE_URL=https://openrouter.ai/api/v1   # или https://api.openai.com/v1
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=openai/gpt-4o-mini
-```
-Если хотите использовать внешнюю нейронку как основную — поставьте `LLM_PROVIDER=openai` и `LLM_FALLBACK_PROVIDERS=ollama`. Для тестирования без ключей и Ollama можно поставить `LLM_PROVIDER=mock`.
-
-### 4. Яндекс.Вордстат
-Когда получите OAuth-токен для API Яндекс.Вордстата (`https://api.wordstat.yandex.net/v1/topRequests`), укажите в `.env`:
-```env
-KEYWORDS_SOURCE=wordstat
-WORDSTAT_TOKEN=ваш_oauth_токен
-WORDSTAT_REGIONS=213
-```
-Ответы автоматически кэшируются в таблице `wordstat_cache`.
-
-### 5. Запуск сервисов
-В двух терминалах:
+Применить миграции (если БД чистая):
 ```bash
-go run ./cmd/api
-go run ./cmd/worker
+make db-up && make migrate
 ```
+Проверить готовность всех сервисов:
+```bash
+curl -s http://localhost:8080/readyz
+```
+- Веб-интерфейс: `http://localhost:8080`
+- Swagger UI: `http://localhost:8080/swagger/`
 
-Swagger UI: `http://localhost:8080/swagger/`
+### 3. Локальный запуск без Docker (in-process или с отдельными gRPC-процессами)
+```bash
+make db-up
+make migrate
+make run-api      # :8080 (раздаёт frontend/dist при наличии)
+make run-worker   # in-process, либо задайте CRAWLER_GRPC_ADDR=localhost:9091 KEYWORDS_GRPC_ADDR=localhost:9092
+# опционально в отдельных терминалах:
+make run-crawler
+make run-keywords
+```
 
 ## Основные эндпоинты
-- `GET /health` — проверка состояния сервиса и БД
-- `POST /api/v1/jobs` — создать задание (`url`, `articles_count`, `preset_id`, `context_ids`, `provider`, `custom_seeds`, `require_approval`, `idempotency_key`)
+- `GET /health` — liveness-проверка API и Postgres
+- `GET /readyz` — readiness-проверка Postgres + `grpc.health.v1` сервисов `crawler` и `keywords`
+- `POST /api/v1/jobs` — создать задание (`url`, `articles_count`, `preset_id`, `context_ids`, `llm_override`, `custom_seeds`, `require_approval`, `Idempotency-Key`)
 - `GET /api/v1/jobs/{id}` — статус задания и потраченная сумма (`total_cost_usd`)
-- `GET /api/v1/jobs/{id}/stream` — SSE-поток прогресса в реальном времени
+- `GET /api/v1/jobs/{id}/stream` — SSE-поток прогресса (проксируется через Nginx без буферизации)
 - `POST /api/v1/jobs/{id}/{cancel,retry,approve,archive,unarchive}` и `POST /api/v1/jobs/archive-completed` — управление очередью и архивом
-- `GET /api/v1/articles` — глобальный журнал всех сгенерированных статей (поиск `q`, `status`, `archived`, пагинация)
-- `GET /api/v1/articles/{id}` — полная статья (текст Markdown, метатеги, бриф, отчёт QC, снапшоты версий)
+- `GET /api/v1/articles` — глобальный журнал статей (поиск `q`, `status`, `archived`, пагинация)
+- `GET /api/v1/articles/{id}` — статья (Markdown, метатеги, бриф, QC, снапшоты)
+- `GET /api/v1/articles/{id}/context` и `PUT /api/v1/articles/{id}/draft` — режим «агент-писатель»
 - `GET /api/v1/presets`, `GET/POST /api/v1/contexts` — шаблоны настроек и контексты бренда
 
 ## Локальный MCP-сервер (`unblo-mcp`)
-Для подключения Unblo к AI-клиентам (**Antigravity**, **Claude Code**, **Cursor**, **Codex**, **OpenCode**) в репозитории есть stdio JSON-RPC 2.0 MCP-сервер (`cmd/mcp`, `internal/mcpserver`), который работает поверх локального REST API.
+Stdio JSON-RPC 2.0 сервер (`backend/cmd/mcp`, `backend/internal/mcpserver`), работающий поверх REST API (через Nginx `http://localhost:8080`, прямой доступ к БД ему не нужен).
 
-### Сборка бинарника
 ```bash
-go build -o bin/unblo-mcp ./cmd/mcp
+make build   # собирает ./bin/unblo-{api,worker,crawler,keywords,mcp}
 ```
 
-### Конфигурация MCP-клиента
-Убедитесь, что `cmd/api` и `cmd/worker` запущены (по умолчанию `http://localhost:8080`), и добавьте сервер в конфиг клиента:
 ```json
 {
   "mcpServers": {
@@ -95,19 +121,16 @@ go build -o bin/unblo-mcp ./cmd/mcp
   }
 }
 ```
-> Если в `.env` задан `API_KEY`, укажите его же в `UNBLO_API_KEY`.
+15 инструментов (`list_presets_and_contexts`, `add/update/delete_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job`, `delete_job`, `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`, `get_article_writing_context`, `submit_article_draft`) и 3 ресурса (`unblo://stats`, `unblo://presets`, `unblo://contexts`).
 
-### Доступные MCP-инструменты (15) и ресурсы (3)
-- **Tools:** `list_presets_and_contexts`, `add_brand_context`, `update_brand_context`, `delete_brand_context`, `create_seo_job`, `list_jobs`, `get_job_status`, `manage_job` (`approve`/`cancel`/`retry`/`archive`/`unarchive`), `delete_job`, `get_job_keywords`, `search_articles`, `get_article`, `regenerate_article`, **`get_article_writing_context`**, **`submit_article_draft`** (режим «агент-писатель»: AI-клиент сам пишет статью по семантике Вордстата и фактам сайта и заливает её в Unblo с автоматическим программным QC, снапшотом и Webhook-публикацией).
-- **Resources:** `unblo://stats`, `unblo://presets`, `unblo://contexts`.
+## Интеграция с n8n
+Готовый воркфлоу лежит в [`integrations/n8n/`](./integrations/n8n/README.md) (`unblo-publish-pipeline.json`).
 
-> При деплое за reverse-proxy (Nginx/Caddy) задайте в серверном `.env` переменную `TRUST_PROXY=true`, чтобы rate limiter считывал реальный IP клиента из `X-Forwarded-For` / `X-Real-IP` (по умолчанию `false` — заголовки игнорируются для защиты от спуфинга).
-
-## Интеграция с n8n (автоматизация публикаций и расписание)
-В папке [`integrations/n8n/`](./integrations/n8n/README.md) лежит готовый шаблон воркфлоу `unblo-publish-pipeline.json` (импорт в 1 клик): приём статей из Unblo по Webhook (`Idempotency-Key`), фильтрация по `QC >= 7.5`, публикация в CMS / Telegram и автозапуск заданий по расписанию через `POST /api/v1/jobs`.
-
-## Тесты
+## Тесты и генерация кода
 ```bash
-make test              # быстрые unit-тесты с -race (без БД)
+make test              # unit-тесты backend с -race (включая gRPC, singleflight, FileCache)
 make test-integration  # интеграционные, E2E и стресс-тесты (-tags=integration)
+make web-test          # unit-тесты роутера фронтенда
+make proto             # перегенерация protobuf/gRPC из backend/proto/
+make sqlc              # перегенерация Go-кода из SQL-запросов
 ```

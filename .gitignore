@@ -1,6 +1,8 @@
 CLAUDE.md
 .env
 bin/
+backend/bin/
 *.tsbuildinfo
-web/node_modules/
+node_modules/
+frontend/dist/
 web/dist/

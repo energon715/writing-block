@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package unblo.keywords.v1;
+
+option go_package = "unblo-service/internal/gen/keywords/v1;keywordsv1";
+
+// KeywordsService owns external keyword-research API credentials (Yandex Wordstat),
+// local TTL caching, rate limiting, and singleflight request coalescing.
+service KeywordsService {
+  rpc Expand(ExpandRequest) returns (ExpandResponse);
+}
+
+message ExpandRequest {
+  repeated string seeds = 1;
+  // Optional region IDs override; empty uses the service's configured regions.
+  repeated int32 regions = 2;
+}
+
+message Keyword {
+  string phrase = 1;
+  int32 shows = 2;
+}
+
+message ExpandResponse {
+  repeated Keyword keywords = 1;
+  // Name of the backing source used (e.g. "wordstat" or "mock").
+  string source = 2;
+}

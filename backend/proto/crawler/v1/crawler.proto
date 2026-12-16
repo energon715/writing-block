@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package unblo.crawler.v1;
+
+option go_package = "unblo-service/internal/gen/crawler/v1;crawlerv1";
+
+// CrawlerService performs isolated, SSRF-protected crawling of untrusted web sites.
+// It has no database access and holds no external API keys.
+service CrawlerService {
+  rpc Crawl(CrawlRequest) returns (CrawlResponse);
+}
+
+message CrawlRequest {
+  string url = 1;
+  // Optional per-request cap; 0 uses the crawler service's configured default.
+  int32 max_pages = 2;
+}
+
+message ParsedPage {
+  string url = 1;
+  int32 status_code = 2;
+  string title = 3;
+  string h1 = 4;
+  string description = 5;
+  string content = 6;
+  repeated string links = 7;
+}
+
+message CrawlResponse {
+  repeated ParsedPage pages = 1;
+}

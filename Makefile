@@ -1,52 +1,78 @@
-.PHONY: help up down migrate sqlc fmt vet test test-integration build web-build web-dev run-api run-worker run-mcp clean
+.PHONY: help up up-dev down logs db-up migrate sqlc proto fmt vet test test-integration build web-build web-test web-dev run-api run-worker run-crawler run-keywords run-mcp clean
 
 help: ## Показать список команд
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-up: ## Поднять Postgres (pgvector) в Docker
-	docker compose up -d db
+up: ## Собрать и поднять весь стек (nginx + api + worker + crawler + keywords + db)
+	docker compose up -d --build
+
+up-dev: ## Поднять весь стек + открыть Postgres на 127.0.0.1:5432 для локальных утилит
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+
+db-up: ## Поднять только Postgres на 127.0.0.1:5432 (для локального go run)
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
 
 down: ## Остановить Docker-контейнеры
-	docker compose down
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml down
+
+logs: ## Смотреть логи всех сервисов
+	docker compose logs -f --tail=100
 
 migrate: ## Применить миграции БД (goose up)
-	bash -c 'set -a && [ -f .env ] && source .env; set +a && goose up'
+	bash -c 'set -a && [ -f .env ] && source .env; set +a && goose -dir backend/db/migrations up'
 
 sqlc: ## Перегенерировать Go-код из SQL-запросов
-	sqlc generate
+	cd backend && sqlc generate
 
-fmt: ## Отформатировать Go-код (gofmt)
-	gofmt -w .
+proto: ## Перегенерировать Go и gRPC код из backend/proto/*.proto
+	cd backend && PATH="$$(go env GOPATH)/bin:$$PATH" protoc -I proto \
+		--go_out=internal/gen --go_opt=paths=source_relative \
+		--go-grpc_out=internal/gen --go-grpc_opt=paths=source_relative \
+		proto/crawler/v1/crawler.proto proto/keywords/v1/keywords.proto
 
-vet: ## Проверить Go-код (go vet)
-	go vet ./...
+fmt: ## Отформатировать Go-код
+	cd backend && gofmt -w .
 
-test: ## Быстрые unit-тесты (без БД и внешних API)
-	go test -race -count=1 ./...
+vet: ## Проверить Go-код через go vet
+	cd backend && go vet ./...
+
+test: ## Быстрые unit-тесты backend (без БД и внешних API)
+	cd backend && go test -race -count=1 ./...
 
 test-integration: ## Полные интеграционные, E2E и стресс-тесты (нужен Postgres)
-	bash -c 'set -a && [ -f .env ] && source .env; set +a && go test -tags=integration -race -count=1 ./...'
+	bash -c 'set -a && [ -f .env ] && source .env; set +a && cd backend && go test -tags=integration -race -count=1 ./...'
 
-web-build: ## Собрать фронтенд (web/dist)
-	cd web && npm run build
+web-test: ## Юнит-тесты фронтенда
+	cd frontend && npm test
 
-web-dev: ## Запустить фронтенд в dev-режиме (Vite)
-	cd web && npm run dev
+web-build: ## Собрать фронтенд (frontend/dist)
+	cd frontend && npm run build
 
-build: ## Собрать бинарники api, worker и mcp в ./bin/
+web-dev: ## Запустить Vite dev-сервер
+	cd frontend && npm run dev
+
+build: ## Собрать бинарники всех сервисов в ./bin/
 	mkdir -p bin
-	go build -o bin/unblo-api ./cmd/api
-	go build -o bin/unblo-worker ./cmd/worker
-	go build -o bin/unblo-mcp ./cmd/mcp
+	cd backend && go build -o ../bin/unblo-api ./cmd/api
+	cd backend && go build -o ../bin/unblo-worker ./cmd/worker
+	cd backend && go build -o ../bin/unblo-crawler ./cmd/crawler
+	cd backend && go build -o ../bin/unblo-keywords ./cmd/keywords
+	cd backend && go build -o ../bin/unblo-mcp ./cmd/mcp
 
-run-api: ## Запустить HTTP API + раздачу web/dist (обязательная часть ядра)
-	go run ./cmd/api
+run-api: ## Запустить core API локально
+	cd backend && go run ./cmd/api
 
-run-worker: ## Запустить пул воркеров генерации (обязательная часть ядра)
-	go run ./cmd/worker
+run-worker: ## Запустить core worker локально
+	cd backend && go run ./cmd/worker
 
-run-mcp: ## Запустить локальный MCP stdio-сервер (опциональный CLI-адаптер)
-	go run ./cmd/mcp
+run-crawler: ## Запустить crawler gRPC-сервис локально (:9091)
+	cd backend && go run ./cmd/crawler
+
+run-keywords: ## Запустить keywords gRPC-сервис локально (:9092)
+	cd backend && go run ./cmd/keywords
+
+run-mcp: ## Запустить локальный MCP stdio-сервер
+	cd backend && go run ./cmd/mcp
 
 clean: ## Удалить собранные бинарники
-	rm -rf bin
+	rm -rf bin backend/bin
