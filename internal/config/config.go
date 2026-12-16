@@ -75,11 +75,13 @@ type LLMConfig struct {
 	OllamaEmbedModel string `env:"OLLAMA_EMBED_MODEL" envDefault:"nomic-embed-text"`
 
 	// External OpenAI-compatible API settings (OpenAI, OpenRouter, DeepSeek, Gemini OpenAI-compat, etc.)
-	OpenAIBaseURL    string `env:"OPENAI_BASE_URL" envDefault:"https://api.openai.com/v1"`
-	OpenAIAPIKey     string `env:"OPENAI_API_KEY" envDefault:""`
-	OpenAIModel      string `env:"OPENAI_MODEL" envDefault:"gpt-4o-mini"`
-	OpenAICheapModel string `env:"OPENAI_CHEAP_MODEL" envDefault:"gpt-4o-mini"`
-	OpenAIEmbedModel string `env:"OPENAI_EMBED_MODEL" envDefault:"text-embedding-3-small"`
+	OpenAIBaseURL            string `env:"OPENAI_BASE_URL" envDefault:"https://api.openai.com/v1"`
+	OpenAIAPIKey             string `env:"OPENAI_API_KEY" envDefault:""`
+	OpenAIModel              string `env:"OPENAI_MODEL" envDefault:"gpt-4o-mini"`
+	OpenAICheapModel         string `env:"OPENAI_CHEAP_MODEL" envDefault:"gpt-4o-mini"`
+	OpenAIEmbedModel         string `env:"OPENAI_EMBED_MODEL" envDefault:"text-embedding-3-small"`
+	OpenAIReasoningEffort    string `env:"OPENAI_REASONING_EFFORT" envDefault:""`
+	OpenAIReasoningMaxTokens int    `env:"OPENAI_REASONING_MAX_TOKENS" envDefault:"0"`
 
 	// Codex CLI settings
 	CodexBin   string `env:"CODEX_BIN" envDefault:"codex"`
@@ -89,14 +91,14 @@ type LLMConfig struct {
 	EmbedProvider string `env:"EMBED_PROVIDER" envDefault:"auto"`
 
 	// Reliability & Budget
-	RequestTimeout            time.Duration `env:"LLM_REQUEST_TIMEOUT" envDefault:"120s"`
-	MaxRetries                int           `env:"LLM_MAX_RETRIES" envDefault:"3"`
-	RetryBaseDelay            time.Duration `env:"LLM_RETRY_BASE_DELAY" envDefault:"1s"`
-	JobBudgetUSD              float64       `env:"LLM_JOB_BUDGET_USD" envDefault:"2.0"`
-	DailyBudgetUSD            float64       `env:"LLM_DAILY_BUDGET_USD" envDefault:"10.0"`
-	EstimatedCostPerArticle   float64       `env:"LLM_ESTIMATED_COST_PER_ARTICLE_USD" envDefault:"0.03"`
-	OpenAIInputPricePer1M     float64       `env:"OPENAI_INPUT_PRICE_PER_1M" envDefault:"0.15"`
-	OpenAIOutputPricePer1M    float64       `env:"OPENAI_OUTPUT_PRICE_PER_1M" envDefault:"0.60"`
+	RequestTimeout          time.Duration `env:"LLM_REQUEST_TIMEOUT" envDefault:"120s"`
+	MaxRetries              int           `env:"LLM_MAX_RETRIES" envDefault:"3"`
+	RetryBaseDelay          time.Duration `env:"LLM_RETRY_BASE_DELAY" envDefault:"1s"`
+	JobBudgetUSD            float64       `env:"LLM_JOB_BUDGET_USD" envDefault:"2.0"`
+	DailyBudgetUSD          float64       `env:"LLM_DAILY_BUDGET_USD" envDefault:"10.0"`
+	EstimatedCostPerArticle float64       `env:"LLM_ESTIMATED_COST_PER_ARTICLE_USD" envDefault:"0.03"`
+	OpenAIInputPricePer1M   float64       `env:"OPENAI_INPUT_PRICE_PER_1M" envDefault:"0.15"`
+	OpenAIOutputPricePer1M  float64       `env:"OPENAI_OUTPUT_PRICE_PER_1M" envDefault:"0.60"`
 }
 
 func (c LLMConfig) FallbackList() []string {

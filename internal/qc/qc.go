@@ -161,12 +161,15 @@ func (c *Checker) RunProgrammatic(in ArticleInput) ProgrammaticResult {
 	metaDescLen := len([]rune(strings.TrimSpace(in.MetaDescription)))
 
 	minWords := c.cfg.MinWords
-	if in.MinWords > 0 && in.MinWords < minWords {
+	if in.MinWords > 0 {
 		minWords = in.MinWords
 	}
 	maxWords := c.cfg.MaxWords
-	if in.MaxWords > 0 && in.MaxWords > minWords {
+	if in.MaxWords > 0 {
 		maxWords = in.MaxWords
+	}
+	if maxWords > 0 && maxWords < minWords {
+		maxWords = minWords
 	}
 
 	var issues []string

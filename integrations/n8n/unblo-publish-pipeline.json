@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Сценарий A: Приём готовых статей из Unblo (Webhook)\n1. Укажите в Unblo `WEBHOOK_URL=http://localhost:5678/webhook/unblo-article`.\n2. При завершении QC Unblo отправит `ArticlePayload` + заголовок `Idempotency-Key`.\n3. Статьи с `QC >= 7.5` уходят в CMS и Telegram-канал, ниже — на ревью редактору.",
+        "content": "## Сценарий A: Приём готовых статей из Unblo (Webhook)\n1. Укажите в Unblo `PUBLISHER_WEBHOOK_URL=http://localhost:5678/webhook/unblo-article`.\n2. При завершении QC Unblo отправит `ArticlePayload` + заголовок `Idempotency-Key`.\n3. Статьи с `QC >= 7.5` уходят в CMS и Telegram-канал, ниже — на ревью редактору.",
         "height": 150,
         "width": 540,
         "color": 6

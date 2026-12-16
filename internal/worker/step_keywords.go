@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"writing-block/internal/db"
+	"writing-block/internal/keywords"
 	"writing-block/internal/llm"
 	"writing-block/internal/semantic"
 	"writing-block/prompts"
@@ -63,6 +65,14 @@ func (w *Worker) stepCollectingKeywords(ctx context.Context, job db.Job) error {
 	if len(expanded) == 0 {
 		return fmt.Errorf("keyword source returned 0 keywords")
 	}
+
+	// Sort deterministically by monthly shows DESC before capping so high-demand queries are preserved.
+	slices.SortFunc(expanded, func(a, b keywords.Keyword) int {
+		if a.Shows != b.Shows {
+			return b.Shows - a.Shows
+		}
+		return strings.Compare(a.Phrase, b.Phrase)
+	})
 
 	// Cap keyword volume per job to keep embedding & LLM costs bounded.
 	const maxKeywords = 200
@@ -123,6 +133,7 @@ func (w *Worker) stepCollectingKeywords(ctx context.Context, job db.Job) error {
 			Phrase:     kw.Phrase,
 			Shows:      int32(kw.Shows),
 			FreqGroup:  pgtype.Text{String: freqGroup, Valid: true},
+			Intent:     pgtype.Text{String: intent, Valid: true},
 			Score:      pgtype.Float4{Float32: float32(score), Valid: true},
 			IsExcluded: excluded,
 			Embedding:  embPtr,

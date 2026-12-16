@@ -44,7 +44,7 @@ func (q *Queries) GetWordstatCache(ctx context.Context, seed string) (WordstatCa
 }
 
 const listKeywordsByCluster = `-- name: ListKeywordsByCluster :many
-SELECT id, job_id, cluster_id, phrase, shows, freq_group, score, is_main, is_excluded, embedding, created_at FROM keywords
+SELECT id, job_id, cluster_id, phrase, shows, freq_group, score, is_main, is_excluded, embedding, created_at, intent FROM keywords
 WHERE cluster_id = $1
 ORDER BY is_main DESC, score DESC NULLS LAST, shows DESC
 `
@@ -70,6 +70,7 @@ func (q *Queries) ListKeywordsByCluster(ctx context.Context, clusterID pgtype.In
 			&i.IsExcluded,
 			&i.Embedding,
 			&i.CreatedAt,
+			&i.Intent,
 		); err != nil {
 			return nil, err
 		}
@@ -82,7 +83,7 @@ func (q *Queries) ListKeywordsByCluster(ctx context.Context, clusterID pgtype.In
 }
 
 const listKeywordsByJob = `-- name: ListKeywordsByJob :many
-SELECT id, job_id, cluster_id, phrase, shows, freq_group, score, is_main, is_excluded, embedding, created_at FROM keywords
+SELECT id, job_id, cluster_id, phrase, shows, freq_group, score, is_main, is_excluded, embedding, created_at, intent FROM keywords
 WHERE job_id = $1
 ORDER BY score DESC NULLS LAST, shows DESC
 `
@@ -108,6 +109,7 @@ func (q *Queries) ListKeywordsByJob(ctx context.Context, jobID int64) ([]Keyword
 			&i.IsExcluded,
 			&i.Embedding,
 			&i.CreatedAt,
+			&i.Intent,
 		); err != nil {
 			return nil, err
 		}
@@ -120,15 +122,16 @@ func (q *Queries) ListKeywordsByJob(ctx context.Context, jobID int64) ([]Keyword
 }
 
 const upsertKeyword = `-- name: UpsertKeyword :one
-INSERT INTO keywords (job_id, phrase, shows, freq_group, score, is_excluded, embedding)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO keywords (job_id, phrase, shows, freq_group, intent, score, is_excluded, embedding)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (job_id, phrase) DO UPDATE
 SET shows = EXCLUDED.shows,
     freq_group = EXCLUDED.freq_group,
+    intent = COALESCE(EXCLUDED.intent, keywords.intent),
     score = EXCLUDED.score,
     is_excluded = EXCLUDED.is_excluded,
     embedding = COALESCE(EXCLUDED.embedding, keywords.embedding)
-RETURNING id, job_id, cluster_id, phrase, shows, freq_group, score, is_main, is_excluded, embedding, created_at
+RETURNING id, job_id, cluster_id, phrase, shows, freq_group, score, is_main, is_excluded, embedding, created_at, intent
 `
 
 type UpsertKeywordParams struct {
@@ -136,6 +139,7 @@ type UpsertKeywordParams struct {
 	Phrase     string              `json:"phrase"`
 	Shows      int32               `json:"shows"`
 	FreqGroup  pgtype.Text         `json:"freq_group"`
+	Intent     pgtype.Text         `json:"intent"`
 	Score      pgtype.Float4       `json:"score"`
 	IsExcluded bool                `json:"is_excluded"`
 	Embedding  *pgvector_go.Vector `json:"embedding"`
@@ -147,6 +151,7 @@ func (q *Queries) UpsertKeyword(ctx context.Context, arg UpsertKeywordParams) (K
 		arg.Phrase,
 		arg.Shows,
 		arg.FreqGroup,
+		arg.Intent,
 		arg.Score,
 		arg.IsExcluded,
 		arg.Embedding,
@@ -164,6 +169,7 @@ func (q *Queries) UpsertKeyword(ctx context.Context, arg UpsertKeywordParams) (K
 		&i.IsExcluded,
 		&i.Embedding,
 		&i.CreatedAt,
+		&i.Intent,
 	)
 	return i, err
 }

@@ -54,6 +54,7 @@ func TestRateLimiterBlocksSpam(t *testing.T) {
 	})
 
 	rl := NewRateLimiter(3, 30)
+	defer rl.Close()
 	h := rl.Middleware(okHandler)
 
 	blocked := false

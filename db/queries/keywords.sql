@@ -1,9 +1,10 @@
 -- name: UpsertKeyword :one
-INSERT INTO keywords (job_id, phrase, shows, freq_group, score, is_excluded, embedding)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO keywords (job_id, phrase, shows, freq_group, intent, score, is_excluded, embedding)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (job_id, phrase) DO UPDATE
 SET shows = EXCLUDED.shows,
     freq_group = EXCLUDED.freq_group,
+    intent = COALESCE(EXCLUDED.intent, keywords.intent),
     score = EXCLUDED.score,
     is_excluded = EXCLUDED.is_excluded,
     embedding = COALESCE(EXCLUDED.embedding, keywords.embedding)

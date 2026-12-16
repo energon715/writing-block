@@ -31,7 +31,7 @@ func NewFromConfig(cfg config.LLMConfig, queries *db.Queries) (LLM, Embedder, er
 			cfg.OpenAIInputPricePer1M,
 			cfg.OpenAIOutputPricePer1M,
 			cfg.RequestTimeout,
-		)
+		).WithReasoning(cfg.OpenAIReasoningEffort, cfg.OpenAIReasoningMaxTokens)
 	}
 
 	codex := NewCodexCLIProvider(cfg.CodexBin, cfg.CodexModel, cfg.RequestTimeout)
@@ -96,29 +96,54 @@ func NewFromConfig(cfg config.LLMConfig, queries *db.Queries) (LLM, Embedder, er
 		core = NewBudgetLLM(core, queries, cfg.JobBudgetUSD, cfg.DailyBudgetUSD)
 	}
 
-	// Build embedder chain based on EMBED_PROVIDER.
+	embedder := buildEmbedder(cfg, ollama, openai)
+	return core, embedder, nil
+}
+
+// NewEmbedderFromConfig builds the exact same Embedder chain used by the worker so
+// API endpoints (such as SubmitDraft) write vectors into the same embedding space.
+func NewEmbedderFromConfig(cfg config.LLMConfig) Embedder {
+	ollama := NewOllamaProvider(
+		cfg.OllamaBaseURL,
+		cfg.OllamaModel,
+		cfg.OllamaCheapModel,
+		cfg.OllamaEmbedModel,
+		cfg.RequestTimeout,
+	)
+	var openai *OpenAIProvider
+	if strings.TrimSpace(cfg.OpenAIAPIKey) != "" {
+		openai = NewOpenAIProvider(
+			cfg.OpenAIBaseURL,
+			cfg.OpenAIAPIKey,
+			cfg.OpenAIModel,
+			cfg.OpenAICheapModel,
+			cfg.OpenAIEmbedModel,
+			cfg.OpenAIInputPricePer1M,
+			cfg.OpenAIOutputPricePer1M,
+			cfg.RequestTimeout,
+		)
+	}
+	return buildEmbedder(cfg, ollama, openai)
+}
+
+func buildEmbedder(cfg config.LLMConfig, ollama *OllamaProvider, openai *OpenAIProvider) Embedder {
 	localHash := NewLocalHashEmbedder()
-	var embedder Embedder
 	switch strings.ToLower(strings.TrimSpace(cfg.EmbedProvider)) {
 	case "ollama":
-		embedder = NewFallbackEmbedder(ollama, localHash)
+		return NewFallbackEmbedder(ollama, localHash)
 	case "openai":
 		if openai != nil {
-			embedder = NewFallbackEmbedder(openai, localHash)
-		} else {
-			embedder = localHash
+			return NewFallbackEmbedder(openai, localHash)
 		}
+		return localHash
 	case "local_hash", "local":
-		embedder = localHash
+		return localHash
 	default: // "auto"
 		if strings.EqualFold(cfg.Provider, "mock") {
-			embedder = localHash
+			return localHash
 		} else if strings.EqualFold(cfg.Provider, "openai") && openai != nil {
-			embedder = NewFallbackEmbedder(openai, ollama, localHash)
-		} else {
-			embedder = NewFallbackEmbedder(ollama, openai, localHash)
+			return NewFallbackEmbedder(openai, ollama, localHash)
 		}
+		return NewFallbackEmbedder(ollama, openai, localHash)
 	}
-
-	return core, embedder, nil
 }

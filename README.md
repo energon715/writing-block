@@ -1,6 +1,16 @@
-# Writing Block — сервис автоматической генерации SEO-статей
+# Unblo (`writing-block`) — сервис автоматической генерации SEO-статей
 
-Модульный монолит на Go (`cmd/api` + `cmd/worker`) поверх Postgres 17 + `pgvector`:
+Модульный монолит на Go поверх Postgres 17 + `pgvector` с React/Vite веб-интерфейсом.
+
+## Архитектура точек входа (`cmd/`)
+В репозитории 3 бинарника:
+- **`cmd/api` *(обязательная часть ядра)*** — HTTP REST API (`/api/v1/...`), SSE-поток прогресса, OpenAPI/Swagger (`/swagger/`) и раздача собранного фронтенда (`web/dist`).
+- **`cmd/worker` *(обязательная часть ядра)*** — фоновый пул воркеров (`FOR UPDATE SKIP LOCKED`), выполняющий краулинг, сбор Вордстата, кластеризацию, генерацию статей, QC и webhook-публикацию. Без запущенного `worker` задания остаются в очереди `pending`.
+- **`cmd/mcp` *(опциональный CLI-адаптер)*** — локальный MCP stdio JSON-RPC 2.0 сервер (`unblo-mcp`), позволяющий управлять сервисом и писать статьи напрямую из AI-клиентов (Antigravity, Claude Code, Cursor, Codex).
+
+> Быстрые команды собраны в [`Makefile`](./Makefile) (`make help`, `make up`, `make migrate`, `make build`, `make run-api`, `make run-worker`, `make test`, `make test-integration`).
+
+### Пайплайн генерации
 1. Принимает URL сайта и количество статей через REST API (`POST /api/v1/jobs`).
 2. Краулит сайт (`robots.txt`, `sitemap.xml`, HTML через `goquery`, защита от SSRF на уровне URL и `net.Dialer.Control`).
 3. Извлекает затравки (seeds), расширяет семантическое ядро через **Яндекс.Вордстат API** (или мок-фикстуры), определяет частотность (ВЧ/СЧ/НЧ), интент и score.
@@ -98,5 +108,6 @@ go build -o bin/unblo-mcp ./cmd/mcp
 
 ## Тесты
 ```bash
-go test -v ./...
+make test              # быстрые unit-тесты с -race (без БД)
+make test-integration  # интеграционные, E2E и стресс-тесты (-tags=integration)
 ```

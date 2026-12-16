@@ -26,9 +26,15 @@ paths:
         '200': { description: Stats payload }
   /api/v1/jobs:
     get:
-      summary: List jobs with pagination and optional status filter
+      summary: List jobs with pagination, search, archive mode, and optional status filter
       parameters:
         - name: status
+          in: query
+          schema: { type: string }
+        - name: archived
+          in: query
+          schema: { type: string, enum: [active, archived, all], default: active }
+        - name: q
           in: query
           schema: { type: string }
         - name: limit
@@ -82,6 +88,11 @@ paths:
         '400': { description: Validation / SSRF error }
         '409': { description: Active job for site already exists }
         '429': { description: Rate limit or queue capacity exceeded }
+  /api/v1/jobs/archive-completed:
+    post:
+      summary: Move all finished (done/failed/cancelled) active jobs into the archive
+      responses:
+        '200': { description: Archived job count and IDs }
   /api/v1/jobs/{id}:
     get:
       summary: Get job details, settings, and cost
@@ -93,6 +104,37 @@ paths:
       responses:
         '200': { description: Job details }
         '404': { description: Not found }
+    delete:
+      summary: Permanently delete a finished (done/failed/cancelled) job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Deleted }
+        '409': { description: Job is still active or not found }
+  /api/v1/jobs/{id}/archive:
+    post:
+      summary: Archive a finished job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Archived }
+        '409': { description: Cannot archive active job }
+  /api/v1/jobs/{id}/unarchive:
+    post:
+      summary: Restore an archived job back to the active list
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Unarchived }
   /api/v1/jobs/{id}/cancel:
     post:
       summary: Cancel an active job and abort running worker step
@@ -196,6 +238,27 @@ paths:
           schema: { type: integer }
       responses:
         '200': { description: Article list }
+  /api/v1/articles:
+    get:
+      summary: Global paginated journal of all generated articles across sites and jobs
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: archived
+          in: query
+          schema: { type: string, enum: [all, active, archived], default: all }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 25, maximum: 100 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        '200': { description: Paginated articles journal }
   /api/v1/articles/{id}:
     get:
       summary: Get full article (body, brief, meta tags, QC report)
@@ -206,6 +269,45 @@ paths:
           schema: { type: integer }
       responses:
         '200': { description: Full article }
+  /api/v1/articles/{id}/context:
+    get:
+      summary: Fetch full authoring context (crawled site pages, Wordstat cluster keywords, brand contexts, QC rules) for external AI agents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Authoring context }
+        '404': { description: Article not found }
+  /api/v1/articles/{id}/draft:
+    put:
+      summary: Submit an externally authored article draft (runs programmatic goldmark QC, snapshots previous version, embeds into pgvector, optionally publishes webhook)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, body]
+              properties:
+                title: { type: string }
+                meta_title: { type: string }
+                meta_description: { type: string }
+                body: { type: string }
+                brief: { type: object }
+                author: { type: string }
+                self_score: { type: number, minimum: 0, maximum: 10 }
+                self_summary: { type: string }
+                complete_job_if_ready: { type: boolean, default: true }
+      responses:
+        '200': { description: Draft saved with QC report }
+        '400': { description: Validation error }
   /api/v1/articles/{id}/versions:
     get:
       summary: List saved version snapshots of an article

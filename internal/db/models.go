@@ -120,6 +120,7 @@ type Keyword struct {
 	IsExcluded bool                `json:"is_excluded"`
 	Embedding  *pgvector_go.Vector `json:"embedding"`
 	CreatedAt  pgtype.Timestamptz  `json:"created_at"`
+	Intent     pgtype.Text         `json:"intent"`
 }
 
 type LlmCall struct {

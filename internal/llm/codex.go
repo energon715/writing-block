@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -51,7 +52,15 @@ func (p *CodexCLIProvider) Generate(ctx context.Context, req GenerateRequest) (G
 		promptBuf.WriteString("Return ONLY valid raw JSON without markdown fences or commentary.\n")
 	}
 
-	args := []string{"exec", "--skip-git-repo-check"}
+	outFile, err := os.CreateTemp("", "unblo-codex-*.txt")
+	if err != nil {
+		return GenerateResponse{}, fmt.Errorf("create codex output temp file: %w", err)
+	}
+	outPath := outFile.Name()
+	_ = outFile.Close()
+	defer os.Remove(outPath)
+
+	args := []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "-o", outPath}
 	model := req.Model
 	if model == "" {
 		model = p.model
@@ -81,7 +90,13 @@ func (p *CodexCLIProvider) Generate(ctx context.Context, req GenerateRequest) (G
 		}
 	}
 
-	text := strings.TrimSpace(stdout.String())
+	var text string
+	if fileBytes, err := os.ReadFile(outPath); err == nil {
+		text = strings.TrimSpace(string(fileBytes))
+	}
+	if text == "" {
+		text = strings.TrimSpace(stdout.String())
+	}
 	if text == "" {
 		return GenerateResponse{}, &ProviderError{
 			Provider:  "codex_cli",

@@ -142,6 +142,12 @@ func (w *WordstatSource) Expand(ctx context.Context, seeds []string) ([]Keyword,
 	for phrase, shows := range merged {
 		out = append(out, Keyword{Phrase: phrase, Shows: shows})
 	}
+	slices.SortFunc(out, func(a, b Keyword) int {
+		if a.Shows != b.Shows {
+			return b.Shows - a.Shows
+		}
+		return strings.Compare(a.Phrase, b.Phrase)
+	})
 	return out, nil
 }
 

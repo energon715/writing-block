@@ -102,6 +102,8 @@ type RateLimiter struct {
 	clients  map[string]*clientBucket
 	writeRPM int
 	readRPM  int
+	stopCh   chan struct{}
+	stopOnce sync.Once
 }
 
 func NewRateLimiter(writeRPM, readRPM int) *RateLimiter {
@@ -115,23 +117,36 @@ func NewRateLimiter(writeRPM, readRPM int) *RateLimiter {
 		clients:  make(map[string]*clientBucket),
 		writeRPM: writeRPM,
 		readRPM:  readRPM,
+		stopCh:   make(chan struct{}),
 	}
 	go rl.cleanupLoop()
 	return rl
 }
 
+// Close stops the background cleanup goroutine cleanly on shutdown.
+func (rl *RateLimiter) Close() {
+	rl.stopOnce.Do(func() {
+		close(rl.stopCh)
+	})
+}
+
 func (rl *RateLimiter) cleanupLoop() {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
-	for range ticker.C {
-		cutoff := time.Now().Add(-10 * time.Minute)
-		rl.mu.Lock()
-		for k, b := range rl.clients {
-			if b.lastSeen.Before(cutoff) {
-				delete(rl.clients, k)
+	for {
+		select {
+		case <-rl.stopCh:
+			return
+		case <-ticker.C:
+			cutoff := time.Now().Add(-10 * time.Minute)
+			rl.mu.Lock()
+			for k, b := range rl.clients {
+				if b.lastSeen.Before(cutoff) {
+					delete(rl.clients, k)
+				}
 			}
+			rl.mu.Unlock()
 		}
-		rl.mu.Unlock()
 	}
 }
 

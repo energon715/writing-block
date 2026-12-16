@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react"
-import { Undo2, X } from "lucide-react"
+import { Suspense, lazy, useCallback, useEffect, useState } from "react"
+import { Menu, Undo2, X } from "lucide-react"
 import {
   api,
   GenerationPreset,
@@ -7,16 +7,28 @@ import {
   JobSummary,
   ModelContextItem,
 } from "@/lib/api"
-import { GlassFilter, LiquidButton } from "@/components/ui/button"
-import { AmbientGlow } from "@/components/UnbloBrand"
-import { PortalEntry } from "@/components/PortalEntry"
-import { AppTab, Topbar } from "@/components/Topbar"
-import { LaunchView } from "@/components/LaunchView"
-import { CoreView } from "@/components/CoreView"
-import { ArticleView } from "@/components/ArticleView"
-import { JournalView } from "@/components/JournalView"
-import { ContextsView } from "@/components/ContextsView"
-import { cn } from "@/lib/utils"
+import { AppRoute, parseRoute, routeToPath } from "@/lib/router"
+import { useTheme } from "@/hooks/useTheme"
+import { Button } from "@/components/ui/button"
+import { UnbloMark, isActiveStatus } from "@/components/UnbloBrand"
+import { Sidebar } from "@/components/layout/Sidebar"
+import { QueuePopover } from "@/components/layout/QueuePopover"
+import { LaunchView } from "@/components/launch/LaunchView"
+
+const CoreView = lazy(() =>
+  import("@/components/core/CoreView").then((m) => ({ default: m.CoreView }))
+)
+const ArticleView = lazy(() =>
+  import("@/components/article/ArticleView").then((m) => ({ default: m.ArticleView }))
+)
+const JournalView = lazy(() =>
+  import("@/components/journal/JournalView").then((m) => ({ default: m.JournalView }))
+)
+const ContextsView = lazy(() =>
+  import("@/components/contexts/ContextsView").then((m) => ({
+    default: m.ContextsView,
+  }))
+)
 
 interface UndoToastState {
   jobID: number
@@ -24,33 +36,70 @@ interface UndoToastState {
   remaining: number
 }
 
-const PORTAL_ENTERED_KEY = "unblo_portal_entered"
+const POLL_INTERVAL_MS = 15000
+
+function pageMeta(route: AppRoute): { heading: string; docTitle: string } {
+  switch (route.page) {
+    case "launch":
+      return { heading: "Запуск", docTitle: "Unblo" }
+    case "jobs":
+      return route.jobID
+        ? { heading: `Задание #${route.jobID}`, docTitle: `Unblo — Задание #${route.jobID}` }
+        : { heading: "Ядро и очередь", docTitle: "Unblo — Ядро и очередь" }
+    case "journal":
+      return { heading: "Статьи и журнал", docTitle: "Unblo — Журнал" }
+    case "article":
+      return {
+        heading: `Статья #${route.articleID}`,
+        docTitle: `Unblo — Статья #${route.articleID}`,
+      }
+    case "contexts":
+      return { heading: "Контексты и шаблоны", docTitle: "Unblo — Контексты" }
+  }
+}
 
 export default function App() {
-  const forcePortal =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("portal") === "1"
+  const { theme, toggleTheme } = useTheme()
+  const [route, setRoute] = useState<AppRoute>(() =>
+    typeof window !== "undefined"
+      ? parseRoute(window.location.pathname)
+      : { page: "launch" }
+  )
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  const alreadyEntered =
-    !forcePortal &&
-    typeof window !== "undefined" &&
-    sessionStorage.getItem(PORTAL_ENTERED_KEY) === "1"
-
-  const [showPortal, setShowPortal] = useState(!alreadyEntered)
-  const [appRevealed, setAppRevealed] = useState(alreadyEntered)
-
-  const [activeTab, setActiveTab] = useState<AppTab>("launch")
   const [apiOnline, setApiOnline] = useState(false)
   const [stats, setStats] = useState<GlobalStats | null>(null)
   const [jobs, setJobs] = useState<JobSummary[]>([])
   const [presets, setPresets] = useState<GenerationPreset[]>([])
   const [contexts, setContexts] = useState<ModelContextItem[]>([])
-
-  const [selectedJobID, setSelectedJobID] = useState<number | null>(null)
-  const [selectedArticleID, setSelectedArticleID] = useState<number | null>(null)
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null)
 
-  const refreshCoreData = useCallback(async () => {
+  const navigate = useCallback((next: AppRoute, replace = false) => {
+    const path = routeToPath(next)
+    if (typeof window !== "undefined" && window.location.pathname !== path) {
+      if (replace) {
+        window.history.replaceState({}, "", path)
+      } else {
+        window.history.pushState({}, "", path)
+      }
+    }
+    setRoute(next)
+  }, [])
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseRoute(window.location.pathname))
+    }
+    window.addEventListener("popstate", onPopState)
+    return () => window.removeEventListener("popstate", onPopState)
+  }, [])
+
+  const { heading, docTitle } = pageMeta(route)
+  useEffect(() => {
+    document.title = docTitle
+  }, [docTitle])
+
+  const refreshLiveState = useCallback(async () => {
     try {
       await api.health()
       setApiOnline(true)
@@ -58,48 +107,84 @@ export default function App() {
       setApiOnline(false)
       return
     }
-
     try {
-      const [s, j, p, c] = await Promise.all([
+      const [s, j] = await Promise.all([
         api.stats(),
         api.listJobs({ archived: "active", limit: 30 }),
-        api.listPresets(),
-        api.listContexts(),
       ])
       setStats(s)
       setJobs(j.jobs || [])
-      setPresets(p.presets || [])
-      setContexts(c.contexts || [])
     } catch {
-      // ignore if API key not yet configured
+      // ignore if API key is not configured yet
     }
   }, [])
 
-  useEffect(() => {
-    refreshCoreData()
-    const timer = setInterval(refreshCoreData, 5000)
-    return () => clearInterval(timer)
-  }, [refreshCoreData])
+  const refreshConfigData = useCallback(async () => {
+    try {
+      const [p, c] = await Promise.all([api.listPresets(), api.listContexts()])
+      setPresets(p.presets || [])
+      setContexts(c.contexts || [])
+    } catch {
+      // ignore if API key is not configured yet
+    }
+  }, [])
 
-  // Undo toast countdown timer
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshLiveState(), refreshConfigData()])
+  }, [refreshLiveState, refreshConfigData])
+
+  // Visibility-aware 15-second background polling (pauses on hidden tabs and
+  // refreshes immediately when the user returns to the tab).
+  useEffect(() => {
+    refreshAll()
+
+    let timer: number | null = null
+    const start = () => {
+      if (timer !== null) return
+      timer = window.setInterval(refreshLiveState, POLL_INTERVAL_MS)
+    }
+    const stop = () => {
+      if (timer === null) return
+      window.clearInterval(timer)
+      timer = null
+    }
+
+    if (document.visibilityState !== "hidden") {
+      start()
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        stop()
+      } else {
+        refreshAll()
+        start()
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
+  }, [refreshAll, refreshLiveState])
+
   useEffect(() => {
     if (!undoToast) return
     if (undoToast.remaining <= 0) {
       setUndoToast(null)
       return
     }
-    const t = setTimeout(() => {
+    const t = window.setTimeout(() => {
       setUndoToast((prev) =>
         prev ? { ...prev, remaining: prev.remaining - 1 } : null
       )
     }, 1000)
-    return () => clearTimeout(t)
+    return () => window.clearTimeout(t)
   }, [undoToast])
 
   function handleJobCreated(jobID: number, undoSeconds: number, host: string) {
-    setSelectedJobID(jobID)
-    setActiveTab("core")
-    refreshCoreData()
+    navigate({ page: "jobs", jobID })
+    refreshLiveState()
     if (undoSeconds > 0) {
       setUndoToast({ jobID, host, remaining: undoSeconds })
     }
@@ -109,152 +194,147 @@ export default function App() {
     if (!undoToast) return
     try {
       await api.cancelJob(undoToast.jobID)
+    } finally {
       setUndoToast(null)
-      refreshCoreData()
-    } catch {
-      setUndoToast(null)
+      refreshLiveState()
     }
   }
 
   async function handleArchiveCompleted() {
     try {
       await api.archiveCompletedJobs()
-      await refreshCoreData()
+      await refreshLiveState()
     } catch {
       // ignore
     }
   }
 
-  return (
-    <div className="relative min-h-screen bg-[#170D21] text-[#F8F4FC] lg:h-screen lg:overflow-hidden">
-      <GlassFilter />
+  const activeJobsCount = jobs.filter((j) => isActiveStatus(j.status)).length
 
-      {/* Fullscreen Dots Portal Entry -> Soft crossfade into Working Admin */}
-      <PortalEntry
-        visible={showPortal}
-        onEnterComplete={() => {
-          sessionStorage.setItem(PORTAL_ENTERED_KEY, "1")
-          if (window.location.search.includes("portal=1")) {
-            window.history.replaceState({}, "", window.location.pathname)
-          }
-          setShowPortal(false)
-          setAppRevealed(true)
-        }}
+  return (
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <Sidebar
+        route={route}
+        onNavigate={navigate}
+        activeJobsCount={activeJobsCount}
+        apiOnline={apiOnline}
+        stats={stats}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      {/* Real Working Admin Panel with gentle, GPU-light reveal */}
-      <div
-        aria-hidden={!appRevealed}
-        className={cn(
-          "relative flex min-h-screen flex-col will-change-[opacity,transform] transition-[opacity,transform] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] lg:h-screen lg:overflow-hidden",
-          appRevealed
-            ? "translate-y-0 scale-100 opacity-100"
-            : "pointer-events-none translate-y-2 scale-[0.985] opacity-0"
-        )}
-      >
-        <AmbientGlow />
-
-        <Topbar
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          onOpenPortal={() => {
-            sessionStorage.removeItem(PORTAL_ENTERED_KEY)
-            setAppRevealed(false)
-            setShowPortal(true)
-          }}
-          onArchiveCompleted={handleArchiveCompleted}
-          apiOnline={apiOnline}
-          stats={stats}
-          jobs={jobs}
-          onSelectJob={(id) => {
-            setSelectedJobID(id)
-            setActiveTab("core")
-          }}
-        />
-
-        <main className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
-          {activeTab === "launch" && (
-            <LaunchView
-              stats={stats}
-              presets={presets}
-              contexts={contexts}
-              onPresetsChanged={refreshCoreData}
-              onJobCreated={handleJobCreated}
-              onOpenContextsTab={() => setActiveTab("contexts")}
-            />
-          )}
-
-          {activeTab === "core" && (
-            <CoreView
-              jobs={jobs}
-              selectedJobID={selectedJobID}
-              onSelectJob={(id) => setSelectedJobID(id)}
-              onOpenArticle={(articleID) => {
-                setSelectedArticleID(articleID)
-                setActiveTab("article")
-              }}
-              onOpenJournal={() => setActiveTab("journal")}
-              onArchiveCompleted={handleArchiveCompleted}
-              onRefreshJobs={refreshCoreData}
-            />
-          )}
-
-          {activeTab === "article" && (
-            <ArticleView
-              articleID={selectedArticleID}
-              onBackToCore={() => setActiveTab("core")}
-              onRefreshJobs={refreshCoreData}
-            />
-          )}
-
-          {activeTab === "journal" && (
-            <JournalView
-              onOpenArticle={(articleID) => {
-                setSelectedArticleID(articleID)
-                setActiveTab("article")
-              }}
-              onSelectJob={(jobID) => {
-                setSelectedJobID(jobID)
-                setActiveTab("core")
-              }}
-              onRefreshActiveJobs={refreshCoreData}
-            />
-          )}
-
-          {activeTab === "contexts" && (
-            <ContextsView
-              contexts={contexts}
-              presets={presets}
-              onRefresh={refreshCoreData}
-            />
-          )}
-        </main>
-
-        {/* Non-annoying 5-second Undo Toast after creating a job */}
-        {undoToast && (
-          <div className="glass-popover fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-2xl px-4 py-3">
-            <div className="text-xs">
-              <div className="font-semibold text-white">
-                Задание #{undoToast.jobID} поставлено в очередь
-              </div>
-              <div className="font-mono text-[11px] text-[#C7B6D6]">
-                {undoToast.host} · старт через {undoToast.remaining}с
-              </div>
-            </div>
-            <LiquidButton size="sm" variant="destructive" onClick={handleUndoLaunch}>
-              <Undo2 className="h-3.5 w-3.5" />
-              <span>Отменить</span>
-            </LiquidButton>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Minimal contextual page header */}
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/90 px-4 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setUndoToast(null)}
-              className="cursor-pointer rounded-lg p-1 text-[#BFAED0] hover:text-white"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Открыть меню"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] lg:hidden"
             >
-              <X className="h-4 w-4" />
+              <Menu className="h-4 w-4" />
             </button>
+            <UnbloMark size={22} className="lg:hidden" />
+            <h1 className="truncate text-sm font-semibold text-[var(--text-primary)] sm:text-base">
+              {heading}
+            </h1>
           </div>
-        )}
+
+          <QueuePopover
+            jobs={jobs}
+            onSelectJob={(jobID) => navigate({ page: "jobs", jobID })}
+            onOpenJournal={() => navigate({ page: "journal" })}
+            onArchiveCompleted={handleArchiveCompleted}
+          />
+        </header>
+
+        <main className="flex-1 px-4 py-6 sm:px-6">
+          <Suspense
+            fallback={
+              <div className="py-16 text-center text-xs text-[var(--text-muted)]">
+                Загрузка раздела...
+              </div>
+            }
+          >
+            {route.page === "launch" && (
+              <LaunchView
+                stats={stats}
+                presets={presets}
+                contexts={contexts}
+                onPresetsChanged={refreshConfigData}
+                onJobCreated={handleJobCreated}
+                onOpenContextsTab={() => navigate({ page: "contexts" })}
+              />
+            )}
+
+            {route.page === "jobs" && (
+              <CoreView
+                jobs={jobs}
+                selectedJobID={route.jobID}
+                onSelectJob={(jobID) => navigate({ page: "jobs", jobID })}
+                onOpenArticle={(articleID) => navigate({ page: "article", articleID })}
+                onOpenJournal={() => navigate({ page: "journal" })}
+                onArchiveCompleted={handleArchiveCompleted}
+                onRefreshJobs={refreshLiveState}
+              />
+            )}
+
+            {route.page === "article" && (
+              <ArticleView
+                articleID={route.articleID}
+                onBackToJob={(jobID) => navigate({ page: "jobs", jobID })}
+                onBackToJournal={() => navigate({ page: "journal" })}
+                onRefreshJobs={refreshLiveState}
+              />
+            )}
+
+            {route.page === "journal" && (
+              <JournalView
+                onOpenArticle={(articleID) => navigate({ page: "article", articleID })}
+                onSelectJob={(jobID) => navigate({ page: "jobs", jobID })}
+                onRefreshActiveJobs={refreshLiveState}
+              />
+            )}
+
+            {route.page === "contexts" && (
+              <ContextsView
+                contexts={contexts}
+                presets={presets}
+                onRefresh={refreshAll}
+              />
+            )}
+          </Suspense>
+        </main>
       </div>
+
+      {/* Non-annoying 5-second Undo Toast after creating a job */}
+      {undoToast && (
+        <div className="popover fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-xl px-4 py-3 sm:right-5 sm:bottom-5">
+          <div className="text-xs">
+            <div className="font-semibold text-[var(--text-primary)]">
+              Задание #{undoToast.jobID} в очереди
+            </div>
+            <div className="font-mono text-[11px] text-[var(--text-muted)]">
+              {undoToast.host} · старт через {undoToast.remaining}с
+            </div>
+          </div>
+          <Button size="sm" variant="destructive" onClick={handleUndoLaunch}>
+            <Undo2 className="h-3.5 w-3.5" />
+            <span>Отменить</span>
+          </Button>
+          <button
+            type="button"
+            onClick={() => setUndoToast(null)}
+            aria-label="Скрыть уведомление"
+            className="cursor-pointer rounded-md p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

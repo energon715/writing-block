@@ -15,6 +15,6 @@
 2. Откройте `http://localhost:5678`, нажмите **Workflows → Import from File** и выберите `integrations/n8n/unblo-publish-pipeline.json`.
 3. Активируйте воркфлоу и укажите в серверном `.env` Unblo:
    ```env
-   WEBHOOK_URL=http://localhost:5678/webhook/unblo-article
+   PUBLISHER_WEBHOOK_URL=http://localhost:5678/webhook/unblo-article
    ```
 4. Включите нужные ноды (`Publish Draft to CMS`, `Notify Telegram`, `Alert Editor`) и подставьте свои токены/URL — по умолчанию внешние ноды выключены (`disabled: true`), чтобы воркфлоу сразу отвечал `200 OK` даже на локальном демо без токенов Telegram/CMS.

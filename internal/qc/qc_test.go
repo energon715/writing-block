@@ -65,3 +65,37 @@ func TestRunProgrammatic_DetectsViolations(t *testing.T) {
 		t.Fatalf("expected multiple QC issues, got %d: %v", len(res.Issues), res.Issues)
 	}
 }
+
+func TestRunProgrammatic_PresetCanRaiseMinWords(t *testing.T) {
+	checker := NewChecker(config.QCConfig{
+		MinWords:          300,
+		MaxWords:          3500,
+		MaxMetaTitleLen:   60,
+		MaxMetaDescLen:    160,
+		MaxKeywordDensity: 0.10,
+	}, nil)
+
+	filler := strings.Repeat("слово ", 420)
+	body := "# Главный ключ в заголовке\n\nГлавный ключ в первом абзаце. " + filler + "\n\n## Раздел\n\nЕщё немного текста."
+	res := checker.RunProgrammatic(ArticleInput{
+		MainKeyword:     "главный ключ",
+		MinWords:        1200,
+		MaxWords:        2800,
+		MetaTitle:       "Главный ключ — статья",
+		MetaDescription: "Описание статьи с главным ключом.",
+		Body:            body,
+	})
+	if res.Passed {
+		t.Fatalf("expected article with %d words to fail when preset min_words=1200", res.WordCount)
+	}
+	found := false
+	for _, iss := range res.Issues {
+		if strings.Contains(iss, "минимум 1200") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected min_words=1200 violation, got issues: %v", res.Issues)
+	}
+}

@@ -1,14 +1,7 @@
 <svg width="96" height="96" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="unbloFavGrad" x1="12" y1="8" x2="86" y2="90" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#E54F6D" />
-      <stop offset="52%" stop-color="#FF8A5B" />
-      <stop offset="100%" stop-color="#F8C630" />
-    </linearGradient>
-  </defs>
-  <rect width="96" height="96" rx="26" fill="url(#unbloFavGrad)" />
+  <rect width="96" height="96" rx="24" fill="#E54F6D" />
   <path
     d="M 20 22 L 37 22 L 37 49 A 11 11 0 0 0 59 49 L 59 37 L 76 20 L 76 49 A 28 28 0 0 1 20 49 Z"
-    fill="#22162B"
+    fill="#111318"
   />
 </svg>

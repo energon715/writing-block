@@ -12,6 +12,7 @@ import (
 	"writing-block/internal/config"
 	"writing-block/internal/db"
 	"writing-block/internal/httpapi"
+	"writing-block/internal/llm"
 	"writing-block/internal/publisher"
 
 	"github.com/go-chi/chi/v5"
@@ -58,11 +59,13 @@ func main() {
 	jobsHandler := httpapi.NewJobsHandler(pool, queries, cfg)
 	articlesHandler := httpapi.NewArticlesHandler(pool, queries).
 		WithQCConfig(cfg.QC).
-		WithPublisher(publisher.NewWebhookPublisher(cfg.Publisher))
+		WithPublisher(publisher.NewWebhookPublisher(cfg.Publisher)).
+		WithEmbedder(llm.NewEmbedderFromConfig(cfg.LLM))
 	presetsHandler := httpapi.NewPresetsHandler(pool, queries)
 	contextsHandler := httpapi.NewContextsHandler(queries)
 	statsHandler := httpapi.NewStatsHandler(queries, cfg)
 	rateLimiter := httpapi.NewRateLimiter(cfg.Security.WriteRPM, cfg.Security.ReadRPM)
+	defer rateLimiter.Close()
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(httpapi.APIKeyAuth(cfg.Security.APIKey))

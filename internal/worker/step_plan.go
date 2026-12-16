@@ -1,9 +1,12 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"writing-block/internal/db"
 	"writing-block/internal/semantic"
@@ -37,12 +40,16 @@ func (w *Worker) stepPlanning(ctx context.Context, job db.Job) error {
 		if kw.Embedding != nil {
 			emb = kw.Embedding.Slice()
 		}
+		intent := strings.TrimSpace(kw.Intent.String)
+		if intent == "" {
+			intent = heuristicIntent(kw.Phrase)
+		}
 		scored = append(scored, semantic.ScoredKeyword{
 			ID:         kw.ID,
 			Phrase:     kw.Phrase,
 			Shows:      int(kw.Shows),
 			FreqGroup:  kw.FreqGroup.String,
-			Intent:     heuristicIntent(kw.Phrase),
+			Intent:     intent,
 			Score:      float64(kw.Score.Float32),
 			IsExcluded: kw.IsExcluded,
 			Embedding:  emb,
@@ -62,8 +69,12 @@ func (w *Worker) stepPlanning(ctx context.Context, job db.Job) error {
 	}
 
 	// Deduplicate clusters against existing site pages and previously generated articles via pgvector.
+	type skippedCluster struct {
+		cluster semantic.Cluster
+		maxSim  float64
+	}
 	deduped := make([]semantic.Cluster, 0, len(clusters))
-	skipped := make([]semantic.Cluster, 0)
+	skipped := make([]skippedCluster, 0)
 
 	for _, cl := range clusters {
 		if len(cl.Centroid) == 0 {
@@ -90,14 +101,15 @@ func (w *Worker) stepPlanning(ctx context.Context, job db.Job) error {
 
 		pageSim := 1.0 - pageDist
 		articleSim := 1.0 - articleDist
-		if pageSim >= w.cfg.Semantic.DedupSimilarityThreshold || articleSim >= w.cfg.Semantic.DedupSimilarityThreshold {
+		maxSim := max(pageSim, articleSim)
+		if maxSim >= w.cfg.Semantic.DedupSimilarityThreshold {
 			slog.Info("skipping duplicate cluster topic",
 				"job_id", job.ID,
 				"topic", cl.Name,
 				"page_sim", pageSim,
 				"article_sim", articleSim,
 			)
-			skipped = append(skipped, cl)
+			skipped = append(skipped, skippedCluster{cluster: cl, maxSim: maxSim})
 			continue
 		}
 		deduped = append(deduped, cl)
@@ -106,12 +118,20 @@ func (w *Worker) stepPlanning(ctx context.Context, job db.Job) error {
 	selected := deduped
 	target := int(job.ArticlesCount)
 	if len(selected) < target && len(skipped) > 0 {
-		// If dedup was too aggressive for a narrow niche, pad with least-similar skipped clusters.
+		// Sort skipped clusters by lowest similarity first (tie-break by score DESC).
+		slices.SortFunc(skipped, func(a, b skippedCluster) int {
+			if c := cmp.Compare(a.maxSim, b.maxSim); c != 0 {
+				return c
+			}
+			return cmp.Compare(b.cluster.Score, a.cluster.Score)
+		})
 		needed := target - len(selected)
 		if needed > len(skipped) {
 			needed = len(skipped)
 		}
-		selected = append(selected, skipped[:needed]...)
+		for _, item := range skipped[:needed] {
+			selected = append(selected, item.cluster)
+		}
 	}
 	if len(selected) > target {
 		selected = selected[:target]

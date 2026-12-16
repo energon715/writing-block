@@ -26,10 +26,11 @@ import (
 )
 
 type ArticlesHandler struct {
-	pool    *pgxpool.Pool
-	queries *db.Queries
-	qcCfg   config.QCConfig
-	pub     publisher.Publisher
+	pool     *pgxpool.Pool
+	queries  *db.Queries
+	qcCfg    config.QCConfig
+	pub      publisher.Publisher
+	embedder llm.Embedder
 }
 
 func NewArticlesHandler(pool *pgxpool.Pool, queries *db.Queries) *ArticlesHandler {
@@ -43,6 +44,11 @@ func (h *ArticlesHandler) WithQCConfig(cfg config.QCConfig) *ArticlesHandler {
 
 func (h *ArticlesHandler) WithPublisher(pub publisher.Publisher) *ArticlesHandler {
 	h.pub = pub
+	return h
+}
+
+func (h *ArticlesHandler) WithEmbedder(emb llm.Embedder) *ArticlesHandler {
+	h.embedder = emb
 	return h
 }
 
@@ -384,6 +390,16 @@ func (h *ArticlesHandler) Regenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	parentJob, err := qtx.GetJob(r.Context(), current.JobID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, "get job error")
+		return
+	}
+	if parentJob.Status != "done" && parentJob.Status != "failed" && parentJob.Status != "cancelled" {
+		RespondError(w, http.StatusConflict, fmt.Sprintf("cannot regenerate article while parent job is in status %q", parentJob.Status))
+		return
+	}
+
 	// Preserve existing text as a snapshot before regenerating.
 	if current.Body.Valid && strings.TrimSpace(current.Body.String) != "" {
 		_, _ = qtx.CreateArticleVersion(r.Context(), db.CreateArticleVersionParams{
@@ -541,16 +557,16 @@ func (h *ArticlesHandler) GetWritingContext(w http.ResponseWriter, r *http.Reque
 		"brand_contexts": contextsOut,
 		"requirements":   textPtr(job.Requirements.String, job.Requirements.Valid),
 		"qc_rules": map[string]any{
-			"min_words":                        checkerCfg.MinWords,
-			"max_words":                        checkerCfg.MaxWords,
-			"max_meta_title_len":               checkerCfg.MaxMetaTitleLen,
-			"max_meta_desc_len":                checkerCfg.MaxMetaDescLen,
-			"max_keyword_density":              checkerCfg.MaxKeywordDensity,
-			"require_single_h1":                true,
-			"require_h2_sections":              true,
-			"require_keyword_in_h1":            true,
+			"min_words":                          checkerCfg.MinWords,
+			"max_words":                          checkerCfg.MaxWords,
+			"max_meta_title_len":                 checkerCfg.MaxMetaTitleLen,
+			"max_meta_desc_len":                  checkerCfg.MaxMetaDescLen,
+			"max_keyword_density":                checkerCfg.MaxKeywordDensity,
+			"require_single_h1":                  true,
+			"require_h2_sections":                true,
+			"require_keyword_in_h1":              true,
 			"require_keyword_in_first_paragraph": true,
-			"main_keyword_exact_substring":     mainKeyword,
+			"main_keyword_exact_substring":       mainKeyword,
 		},
 	})
 }
@@ -726,11 +742,18 @@ func (h *ArticlesHandler) SubmitDraft(w http.ResponseWriter, r *http.Request) {
 		status = "generated"
 	}
 
-	// Compute deterministic 1536-dim embedding so pgvector deduplication tracks this article too.
+	// Compute embedding using the same Embedder configured for the worker so pgvector
+	// cosine distances live in a single consistent vector space.
 	var emb *pgvector.Vector
-	if vecs, err := llm.NewLocalHashEmbedder().Embed(ctx, []string{title + "\n" + body}); err == nil && len(vecs) > 0 {
+	embedder := h.embedder
+	if embedder == nil {
+		embedder = llm.NewLocalHashEmbedder()
+	}
+	if vecs, err := embedder.Embed(ctx, []string{title + "\n" + body}); err == nil && len(vecs) > 0 {
 		v := pgvector.NewVector(vecs[0])
 		emb = &v
+	} else if err != nil {
+		slog.Warn("external draft embedding failed", "article_id", articleID, "error", err)
 	}
 
 	var briefBytes []byte

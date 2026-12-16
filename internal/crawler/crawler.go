@@ -1,6 +1,7 @@
 package crawler
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -172,7 +173,8 @@ func (c *Crawler) Crawl(ctx context.Context, baseURL string) ([]ParsedPage, erro
 	addCandidate(baseURL)
 
 	if len(sitemapURLs) == 0 {
-		sitemapURLs = []string{strings.TrimRight(baseURL, "/") + "/sitemap.xml"}
+		root := parsedBase.Scheme + "://" + parsedBase.Host
+		sitemapURLs = []string{root + "/sitemap.xml"}
 	}
 	for _, sm := range sitemapURLs {
 		if len(queue) >= c.cfg.MaxPages {
@@ -304,7 +306,7 @@ func (c *Crawler) fetchPage(ctx context.Context, targetURL string, limiter *rate
 		return nil, nil
 	}
 
-	page, err := ParseHTML(targetURL, strings.NewReader(string(body)))
+	page, err := ParseHTML(targetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

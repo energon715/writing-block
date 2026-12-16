@@ -1,3 +1,5 @@
+//go:build integration
+
 package worker
 
 import (
@@ -198,9 +200,9 @@ func TestStress_MultiWorkerSkipLockedConcurrency(t *testing.T) {
 
 // 2. Poison / Bad QC LLM: 1st article fails QC twice (no infinite loop!), 2nd article succeeds!
 type flakyQCLLM struct {
-	inner     llm.LLM
-	genCalls  atomic.Int32
-	badArtID  int64
+	inner    llm.LLM
+	genCalls atomic.Int32
+	badArtID int64
 }
 
 func (f *flakyQCLLM) Generate(ctx context.Context, req llm.GenerateRequest) (llm.GenerateResponse, error) {

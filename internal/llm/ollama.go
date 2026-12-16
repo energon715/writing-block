@@ -45,11 +45,11 @@ func NewOllamaProvider(baseURL, model, cheapModel, embedModel string, timeout ti
 }
 
 type ollamaChatRequest struct {
-	Model    string            `json:"model"`
-	Messages []Message         `json:"messages"`
-	Stream   bool              `json:"stream"`
-	Format   string            `json:"format,omitempty"`
-	Options  map[string]any    `json:"options,omitempty"`
+	Model    string         `json:"model"`
+	Messages []Message      `json:"messages"`
+	Stream   bool           `json:"stream"`
+	Format   string         `json:"format,omitempty"`
+	Options  map[string]any `json:"options,omitempty"`
 }
 
 type ollamaChatResponse struct {

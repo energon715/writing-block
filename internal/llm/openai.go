@@ -14,14 +14,16 @@ import (
 // OpenAIProvider supports OpenAI and any OpenAI-compatible API
 // (OpenRouter, DeepSeek, Groq, Gemini OpenAI endpoint, vLLM, LM Studio).
 type OpenAIProvider struct {
-	baseURL          string
-	apiKey           string
-	model            string
-	cheapModel       string
-	embedModel       string
-	inputPricePer1M  float64
-	outputPricePer1M float64
-	client           *http.Client
+	baseURL            string
+	apiKey             string
+	model              string
+	cheapModel         string
+	embedModel         string
+	inputPricePer1M    float64
+	outputPricePer1M   float64
+	reasoningEffort    string
+	reasoningMaxTokens int
+	client             *http.Client
 }
 
 func NewOpenAIProvider(
@@ -56,6 +58,29 @@ func NewOpenAIProvider(
 	}
 }
 
+// WithReasoning configures optional reasoning effort and minimum max_tokens for
+// reasoning-capable models (e.g. o3, deepseek-r1, qwq) without inflating limits for standard models.
+func (p *OpenAIProvider) WithReasoning(effort string, minMaxTokens int) *OpenAIProvider {
+	p.reasoningEffort = strings.TrimSpace(effort)
+	p.reasoningMaxTokens = minMaxTokens
+	return p
+}
+
+func isReasoningModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return strings.Contains(m, "deepseek-r1") ||
+		strings.Contains(m, "/r1") ||
+		strings.Contains(m, "qwq") ||
+		strings.Contains(m, "muse-ember") ||
+		strings.Contains(m, "/o1") ||
+		strings.Contains(m, "/o3") ||
+		strings.Contains(m, "/o4-mini") ||
+		strings.HasPrefix(m, "o1-") ||
+		strings.HasPrefix(m, "o3-") ||
+		strings.HasPrefix(m, "o4-mini") ||
+		strings.Contains(m, "thinking")
+}
+
 type openAIChatRequest struct {
 	Model          string            `json:"model"`
 	Messages       []Message         `json:"messages"`
@@ -80,8 +105,9 @@ type openAIChatResponse struct {
 		Message      Message `json:"message"`
 	} `json:"choices"`
 	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
+		PromptTokens     int      `json:"prompt_tokens"`
+		CompletionTokens int      `json:"completion_tokens"`
+		Cost             *float64 `json:"cost,omitempty"` // populated by OpenRouter when available
 	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
@@ -115,9 +141,16 @@ func (p *OpenAIProvider) Generate(ctx context.Context, req GenerateRequest) (Gen
 	msgs = append(msgs, req.Messages...)
 
 	maxTok := req.MaxTokens
-	if maxTok > 0 && maxTok < 16384 {
-		// Reasoning models consume completion tokens for thinking before emitting content.
-		maxTok = 16384
+	reasoningModel := isReasoningModel(model)
+	isOpenRouter := strings.Contains(p.baseURL, "openrouter.ai")
+	if reasoningModel && maxTok > 0 {
+		floor := p.reasoningMaxTokens
+		if floor <= 0 && req.Step == "generate" {
+			floor = 8192
+		}
+		if floor > 0 && maxTok < floor {
+			maxTok = floor
+		}
 	}
 
 	payload := openAIChatRequest{
@@ -125,14 +158,20 @@ func (p *OpenAIProvider) Generate(ctx context.Context, req GenerateRequest) (Gen
 		Messages:  msgs,
 		MaxTokens: maxTok,
 	}
-	if strings.Contains(p.baseURL, "openrouter.ai") {
-		payload.Reasoning = &openAIReasoning{Effort: "low"}
+	if isOpenRouter {
+		effort := p.reasoningEffort
+		if effort == "" && reasoningModel {
+			effort = "low"
+		}
+		if effort != "" {
+			payload.Reasoning = &openAIReasoning{Effort: effort}
+		}
 	}
 	if req.Temperature > 0 {
 		t := req.Temperature
 		payload.Temperature = &t
 	}
-	if req.JSONMode && !strings.HasSuffix(model, ":free") {
+	if req.JSONMode && !strings.HasSuffix(strings.ToLower(model), ":free") {
 		payload.ResponseFormat = &openAIRespFormat{Type: "json_object"}
 	}
 
@@ -147,8 +186,8 @@ func (p *OpenAIProvider) Generate(ctx context.Context, req GenerateRequest) (Gen
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
-	httpReq.Header.Set("HTTP-Referer", "https://writing-block.local")
-	httpReq.Header.Set("X-Title", "Writing Block")
+	httpReq.Header.Set("HTTP-Referer", "https://unblo.local")
+	httpReq.Header.Set("X-Title", "Unblo")
 
 	resp, err := p.client.Do(httpReq)
 	if err != nil {
@@ -212,8 +251,16 @@ func (p *OpenAIProvider) Generate(ctx context.Context, req GenerateRequest) (Gen
 		}
 	}
 
-	costUSD := (float64(parsed.Usage.PromptTokens)/1_000_000.0)*p.inputPricePer1M +
-		(float64(parsed.Usage.CompletionTokens)/1_000_000.0)*p.outputPricePer1M
+	var costUSD float64
+	switch {
+	case parsed.Usage.Cost != nil && *parsed.Usage.Cost >= 0:
+		costUSD = *parsed.Usage.Cost
+	case strings.HasSuffix(strings.ToLower(model), ":free") || strings.HasSuffix(strings.ToLower(parsed.Model), ":free"):
+		costUSD = 0
+	default:
+		costUSD = (float64(parsed.Usage.PromptTokens)/1_000_000.0)*p.inputPricePer1M +
+			(float64(parsed.Usage.CompletionTokens)/1_000_000.0)*p.outputPricePer1M
+	}
 
 	usedModel := parsed.Model
 	if usedModel == "" {
